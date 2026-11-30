@@ -10,8 +10,8 @@ Paste these into App Store Connect. Placeholders in CAPS need your values.
 | Age rating | 13+ (all questionnaire answers "None", except "Unrestricted web access: No", "User-generated content: No") |
 | Price | Free, no in-app purchases |
 | Availability | India only for the first release |
-| Privacy policy URL | PRIVACY_URL (site/privacy.html, once hosted) |
-| Support URL | SUPPORT_URL (site/support.html) |
+| Privacy policy URL | https://milindroy699.github.io/kip-money-quest-site/privacy.html |
+| Support URL | https://milindroy699.github.io/kip-money-quest-site/support.html |
 | Copyright | 2026 YOUR_NAME_OR_COMPANY |
 | Kids category | No |
 
