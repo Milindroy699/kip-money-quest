@@ -176,7 +176,7 @@
         {
           "type": "connect",
           "title": "In real life",
-          "realLife": "On Indian shares, gains held under a year are taxed as short-term capital gains (20% in 2024 rules). Held over a year, long-term gains above ₹1.25 lakh a year are taxed at 12.5%. Rules change, so check the current ones.",
+          "realLife": "On Indian shares, gains held under a year are short-term and taxed at a higher rate. Held over a year, they are long-term: taxed at a lower rate, with a yearly amount tax-free. Rates change with each Budget, so check the current ones.",
           "deeper": "STT (Securities Transaction Tax) is charged on every share trade in India, even losing ones. Your contract note lists every charge on each trade."
         }
       ]

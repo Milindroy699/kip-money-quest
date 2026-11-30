@@ -730,11 +730,11 @@
       "correct": 0
     },
     {
-      "q": "Crypto gains in India are taxed at…",
+      "q": "Crypto gains in India are taxed…",
       "options": [
-        "30%",
-        "0%",
-        "5%"
+        "At a flat, high rate",
+        "Not at all",
+        "Like a savings account"
       ],
       "correct": 0
     }
