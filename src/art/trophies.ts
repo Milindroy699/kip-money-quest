@@ -27,4 +27,6 @@ export const TROPHY_ART: Partial<Record<string, number>> = {
   'invest': require('../../assets/trophies/invest.webp'),
   'duel-1': require('../../assets/trophies/duel-1.webp'),
   'duel-10': require('../../assets/trophies/duel-10.webp'),
+  'melt': require('../../assets/trophies/melt.webp'),
+  'risk': require('../../assets/trophies/risk.webp'),
 };

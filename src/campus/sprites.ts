@@ -49,7 +49,7 @@ export const BUILDING_SPRITES = {
     w2: { src: require('../../assets/campus/island/w2.webp'), aspect: 0.905 },
     w2_locked: { src: require('../../assets/campus/island/w2_locked.webp'), aspect: 0.902 },
     w3: { src: require('../../assets/campus/island/w3.webp'), aspect: 1.011 },
-    w3_locked: { src: require('../../assets/campus/island/w3_locked.webp'), aspect: 1.009 },
+    w3_locked: { src: require('../../assets/campus/island/w3_locked.webp'), aspect: 0.970 },
     w4: { src: require('../../assets/campus/island/w4.webp'), aspect: 1.120 },
     w4_locked: { src: require('../../assets/campus/island/w4_locked.webp'), aspect: 1.122 },
     w5: { src: require('../../assets/campus/island/w5.webp'), aspect: 0.802 },
