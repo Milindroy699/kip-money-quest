@@ -6,7 +6,7 @@ Paste these into App Store Connect. Placeholders in CAPS need your values.
 |---|---|
 | Name (30) | Kip: Money Quest |
 | Subtitle (30) | Learn to invest, one game a day |
-| Category | Education (secondary: Games › Educational) |
+| Category | Primary: Education. Secondary: Games, with subcategories Simulation and Trivia |
 | Age rating | 13+ (all questionnaire answers "None", except "Unrestricted web access: No", "User-generated content: No") |
 | Price | Free, no in-app purchases |
 | Availability | India only for the first release |
