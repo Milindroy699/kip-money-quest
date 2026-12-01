@@ -28,7 +28,7 @@ App name: Kip: Money Quest · Language: English (India) · App or game: Game · 
 
 ## Data safety
 - Collects or shares user data: **Yes**. Encrypted in transit: **Yes**. Users can request deletion: **Yes** (in-app: You › Delete account).
-- **Personal info → Name:** collected, not shared, optional (only if the player signs in), purpose: App functionality, Account management.
+- **Personal info → Name, Email address:** collected, not shared, optional (only if the player signs in), purpose: App functionality, Account management.
 - **Personal info → User IDs:** collected, not shared, optional, purpose: App functionality, Account management.
 - **App activity → Other user-generated content / In-app actions (game progress, league score):** collected, not shared, optional, purpose: App functionality.
 - Everything else: not collected. No data is shared with third parties; Firebase is a processor ("service provider"), which Google does not count as sharing.
