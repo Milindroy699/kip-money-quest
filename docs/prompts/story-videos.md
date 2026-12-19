@@ -69,3 +69,9 @@ Save them as `design/source-art/stories/inflation_samosa_1.mp4` … `_3.mp4` and
 `compounding_snowball_1.mp4` … `_3.mp4` (or as one stitched file each). Tell Claude when they're in;
 the plan is a skippable "story" step at the start of the World 1 chai lesson and the World 2
 simple-vs-compound lesson, with the captions above, played with `expo-video`.
+
+## Status (19 Dec 2026)
+
+Both stories are in the app as `video` lesson steps (`src/lessons/VideoStory.tsx`, captions in the lesson JSON):
+- `assets/videos/inflation_samosa.mp4` from `1Final` (watermark removed, ₹50 drawn on the blank board) — World 1, lesson 1.
+- `assets/videos/compounding_snowball.mp4` from `2Final` plus the jar shot from the first take of shot 3 — World 2, lesson 1.

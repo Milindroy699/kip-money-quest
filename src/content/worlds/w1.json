@@ -32,6 +32,25 @@
           ]
         },
         {
+          "type": "video",
+          "video": "inflationSamosa",
+          "title": "The Shrinking Samosa",
+          "captions": [
+            {
+              "at": 0,
+              "text": "Today: ₹100 buys 5 samosas."
+            },
+            {
+              "at": 8.4,
+              "text": "Then The Melt (inflation) nudges the price up, year after year…"
+            },
+            {
+              "at": 13.4,
+              "text": "Same ₹100, years later: only 2 samosas."
+            }
+          ]
+        },
+        {
           "type": "concept",
           "widget": "inflationShrink",
           "title": "The chai test",

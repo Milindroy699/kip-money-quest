@@ -27,6 +27,7 @@ import { useGame, type Reward } from '../state/game';
 import { Button, Card, Chip, ProgressBar } from '../ui/components';
 import { colors, radius, space, type } from '../ui/theme';
 import { ConceptWidget } from './widgets';
+import { VideoStory } from './VideoStory';
 
 const SPEAKER_NAMES = { kip: 'Kip', dash: 'Dash', melt: 'The Melt' } as const;
 
@@ -100,6 +101,8 @@ function StepView({
   switch (step.type) {
     case 'story':
       return <StoryStep step={step} onNext={onNext} bottomInset={bottomInset} />;
+    case 'video':
+      return <VideoStory step={step} onNext={onNext} bottomInset={bottomInset} />;
     case 'concept':
       return <ConceptStep step={step} onNext={onNext} bottomInset={bottomInset} />;
     case 'play':

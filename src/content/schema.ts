@@ -64,7 +64,17 @@ const ConnectStep = z.object({
   deeper: z.string().optional(),
 });
 
-export const Step = z.union([StoryStep, ConceptStep, PlayStep, QuizStep, ConnectStep]);
+/** A short animated story clip (see src/art/videos.ts), with captions the app shows over it. */
+export const VideoId = z.enum(['inflationSamosa', 'compoundingSnowball']);
+const VideoStep = z.object({
+  type: z.literal('video'),
+  video: VideoId,
+  title: z.string(),
+  /** Captions in order; each shows from `at` seconds until the next one. */
+  captions: z.array(z.object({ at: z.number().min(0), text: z.string().min(1) })).min(1),
+});
+
+export const Step = z.union([StoryStep, VideoStep, ConceptStep, PlayStep, QuizStep, ConnectStep]);
 
 export const Lesson = z.object({
   id: z.string(),

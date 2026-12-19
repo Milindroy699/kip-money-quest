@@ -24,6 +24,29 @@
           ]
         },
         {
+          "type": "video",
+          "video": "compoundingSnowball",
+          "title": "Snowball Hill",
+          "captions": [
+            {
+              "at": 0,
+              "text": "Kip invests his coins and gives them a push."
+            },
+            {
+              "at": 6.9,
+              "text": "Growth earns more growth. That’s compounding!"
+            },
+            {
+              "at": 14.7,
+              "text": "Coins left in a jar stay the same."
+            },
+            {
+              "at": 16.2,
+              "text": "Same start. Time made the difference."
+            }
+          ]
+        },
+        {
           "type": "concept",
           "widget": "compoundChart",
           "title": "Simple vs compound",
