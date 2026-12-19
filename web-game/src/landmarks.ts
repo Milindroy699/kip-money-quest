@@ -1,0 +1,295 @@
+/**
+ * The financial journey's set pieces, in three districts. Each landmark is built from simple
+ * soft shapes plus a painted sign, and says something about money: places that drain it
+ * (casino, lottery, sale mall, loan sharks, crypto hype) and places that grow it (bank, stock
+ * exchange, index-fund mart, gold, SIP tower).
+ */
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+
+export type LandmarkKind = 'casino' | 'lottery' | 'mall' | 'bank' | 'atm' | 'loans' | 'exchange' | 'etf' | 'gold' | 'sipTower' | 'crypto' | 'busStop' | 'cafe';
+
+export const DISTRICTS = [
+  { name: 'POCKET MONEY BAZAAR', emoji: '🪙', color: '#f6c94c', landmarks: ['casino', 'lottery', 'mall', 'cafe', 'busStop', 'lottery'] as LandmarkKind[] },
+  { name: 'FIRST JOB CITY', emoji: '💼', color: '#5fb8c2', landmarks: ['bank', 'atm', 'loans', 'busStop', 'cafe', 'mall'] as LandmarkKind[] },
+  { name: 'INVESTING DISTRICT', emoji: '📈', color: '#22b573', landmarks: ['exchange', 'etf', 'gold', 'sipTower', 'crypto', 'bank'] as LandmarkKind[] },
+];
+/** Metres of road per district (a 60 s run covers roughly 1,350 m). */
+export const DISTRICT_LEN = 440;
+
+const rand = (a: number, b: number) => a + Math.random() * (b - a);
+
+export function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  draw(c.getContext('2d')!);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+/** A painted sign: rounded plate, chunky text, optional glow (neon) colour. */
+export function sign(text: string, bg: string, fg: string, w: number, h: number, opts: { glow?: string; font?: string; sub?: string } = {}) {
+  const pw = 1024;
+  const ph = Math.round((pw * h) / w);
+  const tex = canvasTex(pw, ph, (g) => {
+    g.fillStyle = bg;
+    const r = ph * 0.18;
+    g.beginPath();
+    g.roundRect(4, 4, pw - 8, ph - 8, r);
+    g.fill();
+    g.lineWidth = ph * 0.05;
+    g.strokeStyle = 'rgba(255,255,255,0.55)';
+    g.stroke();
+    g.fillStyle = fg;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    if (opts.glow) {
+      g.shadowColor = opts.glow;
+      g.shadowBlur = ph * 0.18;
+    }
+    const size = Math.min(ph * (opts.sub ? 0.5 : 0.66), (pw * 1.6) / Math.max(text.length, 4));
+    g.font = `400 ${size}px ${opts.font ?? 'Bungee, "Baloo 2", sans-serif'}`;
+    g.fillText(text, pw / 2, opts.sub ? ph * 0.4 : ph / 2 + size * 0.04);
+    if (opts.sub) {
+      g.shadowBlur = 0;
+      g.font = `700 ${ph * 0.2}px Inter, sans-serif`;
+      g.fillText(opts.sub, pw / 2, ph * 0.78);
+    }
+  });
+  const mat = opts.glow ? new THREE.MeshBasicMaterial({ map: tex, transparent: true }) : new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, transparent: true });
+  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+}
+
+const clay = (color: number, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.92, metalness: 0, ...extra });
+const rbox = (w: number, h: number, d: number, m: THREE.Material, r = 0.25) => new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2.2, h / 2.2, d / 2.2)), m);
+const at = <T extends THREE.Object3D>(o: T, x: number, y: number, z: number): T => {
+  o.position.set(x, y, z);
+  return o;
+};
+
+/** Painted 3D renders (cut out), shown as standees angled toward the oncoming road. */
+export const PROP_ART = {
+  bank: { url: 'props/redbank.webp', aspect: 973 / 856, height: 17 },
+  casino: { url: 'props/casino.webp', aspect: 912 / 755, height: 14 },
+  exchange: { url: 'props/exchange.webp', aspect: 1024 / 921, height: 28 },
+  mall: { url: 'props/mall.webp', aspect: 1009 / 740, height: 17 },
+  auto: { url: 'props/auto.webp', aspect: 801 / 697, height: 2.6 },
+  bike: { url: 'props/delivery_bike.webp', aspect: 781 / 735, height: 2.1 },
+} as const;
+const texCache = new Map<string, THREE.Texture>();
+export function standee(kind: keyof typeof PROP_ART, side: number): THREE.Mesh {
+  const a = PROP_ART[kind];
+  let tex = texCache.get(a.url);
+  if (!tex) {
+    tex = new THREE.TextureLoader().load(a.url);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    texCache.set(a.url, tex);
+  }
+  const w = a.height * a.aspect;
+  const geo = new THREE.PlaneGeometry(w, a.height, 1, 8);
+  geo.translate(0, a.height / 2, 0);
+  const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide }));
+  // Turned to face the player coming up the road (the renders are front three-quarter views).
+  m.rotation.y = side < 0 ? 0.55 : -0.55;
+  m.userData.noShadow = true;
+  return m;
+}
+
+/** Builds a landmark facing the road. `side` is -1 (left) or 1 (right). Returns its footprint length along the road. */
+export function buildLandmark(kind: LandmarkKind, side: number): { group: THREE.Group; length: number; animate?: (t: number) => void } {
+  const g = new THREE.Group();
+  const face = -side; // +x toward the road for the left side, etc.
+  const faceX = (w: number) => face * (w / 2 + 0.03);
+  const rot = face * Math.PI / 2;
+  const put = (o: THREE.Object3D, x: number, y: number, z: number) => {
+    o.position.set(x, y, z);
+    g.add(o);
+    return o;
+  };
+  const facing = (o: THREE.Object3D) => {
+    o.rotation.y = rot;
+    return o;
+  };
+  let animate: ((t: number) => void) | undefined;
+  let length = 12;
+
+  switch (kind) {
+    case 'casino': {
+      put(standee('casino', side), -face * 3, 0, 0);
+      const s = facing(sign('CASINO', '#1a0b33', '#ff6ad5', 7, 1.8, { glow: '#ff2bd6', sub: 'WIN BIG!* (*you won’t)' }));
+      put(s, face * 4, 15.2, 0);
+      animate = (t) => (s.visible = Math.floor(t * 4) % 5 !== 0);
+      length = 18;
+      break;
+    }
+    case 'lottery': {
+      put(rbox(2.6, 2.6, 3, clay(0xe23c3c)), 0, 1.3, 0);
+      put(rbox(3.2, 0.3, 3.6, clay(0xf6c94c)), 0, 2.75, 0);
+      put(facing(sign('LOTTERY', '#f6c94c', '#b8152c', 3.2, 1.1, { sub: '₹1 CRORE TODAY!!' })), faceX(2.6) * 1.15, 3.6, 0);
+      length = 5;
+      break;
+    }
+    case 'mall': {
+      put(standee('mall', side), -face * 3, 0, 0);
+      put(facing(sign('MEGA SALE MALL', '#e23c3c', '#ffffff', 9, 1.5, { glow: '#ffffff', sub: 'BUY NOW, PAY LATER' })), face * 4, 18, 0);
+      length = 22;
+      break;
+    }
+    case 'bank': {
+      put(standee('bank', side), -face * 3, 0, 0);
+      put(facing(sign('BANK', '#154b53', '#fff4dc', 6, 1.5, { sub: 'SAFE · INSURED · INTEREST' })), face * 4, 18.2, 0);
+      length = 20;
+      break;
+    }
+    case 'atm': {
+      put(rbox(2.2, 3, 2.4, clay(0x2f6fd6)), 0, 1.5, 0);
+      put(facing(sign('ATM', '#ffffff', '#2f6fd6', 2, 0.8)), faceX(2.2) * 1.05, 2.5, 0);
+      length = 4;
+      break;
+    }
+    case 'loans': {
+      const w = 6, h = 6, d = 8;
+      put(rbox(w, h, d, clay(0x6b5b4f)), 0, h / 2, 0);
+      put(facing(sign('EASY LOANS 0%*', '#ffe600', '#b8152c', 6.5, 1.8, { sub: '*T&C: you pay 3x' })), faceX(w) * 1.03, 4.4, 0);
+      put(facing(sign('🦈', 'rgba(0,0,0,0)', '#fff', 1.8, 1.8)), faceX(w) * 1.04, 1.8, 2.2);
+      length = d;
+      break;
+    }
+    case 'exchange': {
+      put(standee('exchange', side), -face * 3, 0, 0);
+      put(facing(sign('STOCK EXCHANGE', '#0f2740', '#ffffff', 9, 1.6, { sub: 'OWN A SLICE OF REAL COMPANIES' })), face * 4, 6, 0);
+      length = 18;
+      break;
+    }
+    case 'etf': {
+      const w = 8, h = 7, d = 12;
+      put(rbox(w, h, d, clay(0x22b573)), 0, h / 2, 0);
+      put(rbox(w + 1.4, 0.35, d, clay(0xffffff)), face * 0.6, 3.2, 0);
+      put(facing(sign('INDEX FUND MART', '#ffffff', '#148a55', 7.5, 1.6, { sub: 'THE WHOLE MARKET IN ONE BASKET 🧺' })), faceX(w) * 1.03, 5.4, 0);
+      length = d;
+      break;
+    }
+    case 'gold': {
+      const w = 7, h = 6, d = 9;
+      put(rbox(w, h, d, clay(0x7a1f3d)), 0, h / 2, 0);
+      put(facing(sign('GOLD & JEWELLERS', '#f6c94c', '#7a1f3d', 7, 1.4, { glow: '#fff3b0' })), faceX(w) * 1.03, 4.6, 0);
+      for (let i = 0; i < 3; i++) put(rbox(1.2, 0.5, 0.7, clay(0xffc83d, { metalness: 0.3, roughness: 0.3, emissive: 0x6b4a00 }), 0.08), faceX(w) * 1.15, 0.35 + i * 0.5, -1 + i * 0.3);
+      length = d;
+      break;
+    }
+    case 'sipTower': {
+      const w = 9, h = 30, d = 10;
+      put(rbox(w, h, d, clay(0xf3e6d0)), 0, h / 2, 0);
+      // A growing bar chart painted up the face.
+      for (let i = 0; i < 6; i++) put(facing(new THREE.Mesh(new THREE.PlaneGeometry(1.1, 3 + i * i * 0.7), new THREE.MeshBasicMaterial({ color: [0x22b573, 0x2dd4bf, 0x22b573, 0x14b8a6, 0x22b573, 0x16a34a][i] }))), faceX(w) * 1.02, 2 + (3 + i * i * 0.7) / 2, -3.5 + i * 1.4);
+      put(facing(sign('SIP TOWER', '#14b8a6', '#ffffff', 7, 1.6, { sub: 'A LITTLE EVERY MONTH' })), faceX(w) * 1.02, 24, 0);
+      length = d;
+      break;
+    }
+    case 'crypto': {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.3, 9, 10), clay(0x444a55));
+      put(pole, 0, 4.5, 0);
+      const s = facing(sign('CRYPTO 100X 🚀', '#111827', '#22d3ee', 9, 3.2, { glow: '#22d3ee', sub: 'GUARANTEED*  *not guaranteed' }));
+      put(s, face * 0.4, 9.8, 0);
+      animate = (t) => (s.visible = Math.floor(t * 3) % 4 !== 0);
+      length = 6;
+      break;
+    }
+    case 'busStop': {
+      put(rbox(1.2, 2.6, 5, clay(0x2f6fd6, { transparent: true, opacity: 0.85 })), side * 0.3, 1.3, 0);
+      put(rbox(2.2, 0.15, 5.6, clay(0xf6c94c)), 0, 2.7, 0);
+      // Parked city bus.
+      const bus = new THREE.Group();
+      bus.add(at(rbox(2.5, 2.8, 10, clay(0x2f6fd6), 0.35), 0, 1.8, 0));
+      bus.add(at(rbox(2.52, 0.9, 10.02, clay(0xf3f3f3), 0.3), 0, 2.6, 0));
+      const win = canvasTex(512, 64, (c) => {
+        c.fillStyle = '#f3f3f3';
+        c.fillRect(0, 0, 512, 64);
+        c.fillStyle = '#2b3446';
+        for (let x = 8; x < 512; x += 64) c.fillRect(x, 8, 52, 48);
+      });
+      for (const sx of [-1.27, 1.27]) {
+        const p = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 0.85), new THREE.MeshStandardMaterial({ map: win }));
+        p.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
+        p.position.set(sx, 2.6, 0);
+        bus.add(p);
+      }
+      for (const [x, z] of [[-1.25, -3.2], [1.25, -3.2], [-1.25, 3.2], [1.25, 3.2]]) {
+        const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.3, 16), clay(0x1f2328));
+        wh.rotation.z = Math.PI / 2;
+        wh.position.set(x, 0.55, z);
+        bus.add(wh);
+      }
+      const route = sign('201 CITY', '#1f2328', '#f6c94c', 2.2, 0.45);
+      route.position.set(0, 3.0, -5.03);
+      route.rotation.y = Math.PI;
+      bus.add(route);
+      bus.position.set(face * 3.2, 0, 7);
+      g.add(bus);
+      length = 16;
+      break;
+    }
+    case 'cafe': {
+      const w = 7, h = 5, d = 10;
+      put(rbox(w, h, d, clay(0xf7c59f)), 0, h / 2, 0);
+      put(facing(sign('DARSHINI CAFÉ', '#0f5f4a', '#fff4dc', 7, 1.3, { sub: 'FILTER COFFEE ₹20' })), faceX(w) * 1.03, 4, 0);
+      for (let i = 0; i < 3; i++) {
+        const tz = -3 + i * 3;
+        put(new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.08, 14), clay(0x9b6a3f)), face * (w / 2 + 1.6), 1.0, tz);
+        put(new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 1, 6), clay(0x2b2b33)), face * (w / 2 + 1.6), 0.5, tz);
+        for (const dz of [-0.8, 0.8]) put(rbox(0.5, 0.5, 0.5, clay(0x1f2328), 0.08), face * (w / 2 + 1.6), 0.3, tz + dz);
+        put(new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.08, 0.2, 8), clay(0xffffff)), face * (w / 2 + 1.6), 1.13, tz);
+      }
+      length = d;
+      break;
+    }
+  }
+  return { group: g, length, animate };
+}
+
+/** A stray dog snoozing on the pavement (soft clay). */
+export function dog(): THREE.Group {
+  const g = new THREE.Group();
+  const fur = clay(0xd9a066);
+  const body = rbox(0.5, 0.45, 1.0, fur, 0.2);
+  body.position.y = 0.3;
+  g.add(body);
+  const head = rbox(0.42, 0.4, 0.42, fur, 0.18);
+  head.position.set(0, 0.55, -0.6);
+  g.add(head);
+  for (const sx of [-0.14, 0.14]) {
+    const ear = rbox(0.12, 0.2, 0.08, clay(0x8a5a33), 0.04);
+    ear.position.set(sx, 0.8, -0.6);
+    g.add(ear);
+  }
+  const tail = rbox(0.1, 0.1, 0.45, fur, 0.04);
+  tail.position.set(0, 0.5, 0.6);
+  tail.rotation.x = -0.6;
+  g.add(tail);
+  g.rotation.y = rand(-1, 1);
+  return g;
+}
+
+/** Overhead district gantry: "ENTERING · FIRST JOB CITY". */
+export function districtGate(i: number, roadW: number, level = i + 1): THREE.Group {
+  const d = DISTRICTS[i];
+  const g = new THREE.Group();
+  for (const sx of [-1, 1]) {
+    const p = rbox(0.7, 8, 0.7, clay(0x154b53), 0.15);
+    p.position.set((sx * (roadW + 1)) / 2, 4, 0);
+    g.add(p);
+  }
+  const s = sign(`${d.emoji} ${d.name}`, '#154b53', d.color, roadW + 1.6, 1.9, { sub: `LEVEL ${level} · YOUR FINANCIAL JOURNEY` });
+  s.position.y = 7.6;
+  g.add(s);
+  return g;
+}
+
+/** Yellow-and-black chevron board at a bend. */
+export function chevrons(): THREE.Mesh {
+  return sign('›››', '#1f2328', '#f2c230', 2.6, 0.9);
+}

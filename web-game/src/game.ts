@@ -1,0 +1,493 @@
+/**
+ * Beat The Melt: the rules, with no rendering. A 60-second run down a three-lane market road.
+ * Coins go in your pocket (idle money). Idle money slowly melts (inflation). INVEST gates bank
+ * the pocket, where it compounds. SALE stalls and scooters cost you coins and let The Melt
+ * catch up; FEE bars can be jumped. The Melt catches you if the gap closes.
+ */
+export type Lane = -1 | 0 | 1;
+export type Kind = 'chasm' | 'coin' | 'gate' | 'sale' | 'fee' | 'scooter' | 'magnet' | 'shield' | 'sip';
+export type Booster = 'magnet' | 'shield' | 'sip';
+
+export interface Ent {
+  id: number;
+  kind: Kind;
+  lane: Lane;
+  /** Distance ahead of Kip along the road (metres); negative once passed. */
+  z: number;
+  done: boolean;
+  /** Scooters ride forward too, a little slower than you. */
+  speed?: number;
+  /** A visual variant (colour etc.). */
+  variant: number;
+}
+
+export type EvKind = 'leap' | 'fell' | 'levelUp' | 'combo' | 'burst' | 'coin' | 'bank' | 'sale' | 'fee' | 'scooter' | 'jump' | 'lane' | 'caught' | 'finished' | 'booster' | 'blocked' | 'autoBank' | 'spot';
+export interface Ev {
+  kind: EvKind;
+  amount?: number;
+  booster?: Booster;
+}
+
+/** How long each booster lasts (seconds); the shield lasts until it blocks a hit. */
+export const BOOSTER_TIME: Record<Booster, number> = { magnet: 7, shield: 12, sip: 8 };
+
+/**
+ * First-run walkthrough: the first time each kind of thing comes up, the run eases to a stop and
+ * says what it is, good or bad, and the move for it.
+ */
+export type Spot = 'coin' | 'gate' | 'sale' | 'fee' | 'scooter' | 'booster';
+export const SPOTS: Record<Spot, { good: boolean; title: string; line: string; move: string }> = {
+  coin: { good: true, title: 'Coins', line: 'Your money. Grab as many as you can.', move: 'Swipe ← → to grab' },
+  gate: { good: true, title: 'INVEST gate', line: 'Bank your coins here. Banked money grows and The Melt can’t touch it.', move: 'Run through it' },
+  sale: { good: false, title: 'SALE stall', line: 'Impulse buys. They grab your idle coins.', move: 'Swerve to another lane' },
+  fee: { good: false, title: 'FEE bar', line: 'Fees quietly nibble your money.', move: 'Swipe ↑ to jump it' },
+  scooter: { good: false, title: 'Traffic', line: 'Crash and you drop coins, and The Melt catches up.', move: 'Swerve around it' },
+  booster: { good: true, title: 'Boosters', line: '🧲 pulls in coins · 🛡️ FD Shield blocks one hit · 🔁 SIP banks for you.', move: 'Grab them!' },
+};
+/** How close (metres) a new kind of thing gets before the walkthrough stops on it. */
+export const SPOT_Z = 13;
+
+export const LANE_W = 2.4;
+export const DURATION = 60;
+/** Metres of road per level; each level ends at a broken flyover (the Emergency Fund Jump). */
+export const LEVEL_LEN = 440;
+/** Banked savings needed to clear the jump at the end of level n. */
+/** Savings needed this stage (banked since the last jump) to clear its jump. */
+export const jumpNeed = (level: number) => Math.round((220 * Math.pow(1 + 0.3 * (level - 1), 1.3)) / 10) * 10;
+export const COIN_VALUE = 5;
+/** Share of idle (pocket) money The Melt eats per second. */
+export const MELT_RATE = 0.045;
+/** Banked money's growth per second (compounding, exaggerated for a 60 s game). */
+export const GROWTH_RATE = 0.004;
+const JUMP_TIME = 0.62;
+const LEAP_TIME = 1.5;
+export const JUMP_HEIGHT = 1.5;
+const VIEW = 130;
+
+export interface State {
+  time: number;
+  speed: number;
+  distance: number;
+  lane: Lane;
+  laneX: number;
+  jumpT: number;
+  pocket: number;
+  banked: number;
+  /** 0 = caught, 1 = far ahead. */
+  gap: number;
+  coins: number;
+  melted: number;
+  hits: number;
+  banks: number;
+  over: boolean;
+  outcome: 'finished' | 'caught' | 'fell' | null;
+  level: number;
+  /** Banked since the last jump (what the next jump checks). */
+  levelSaved: number;
+  /** Coins in a row without a hit: drives the 2X/3X multiplier. */
+  streak: number;
+  ents: Ent[];
+  nextRowAt: number;
+  nextGateAt: number;
+  nextId: number;
+  events: Ev[];
+  rng: () => number;
+  /** Seconds of hurt flash left (for the renderer). */
+  hurtT: number;
+  /** The current jump is the big Emergency Fund leap. */
+  leap: boolean;
+  /** Booster time left, in seconds (shield: > 0 while held). */
+  boost: Record<Booster, number>;
+  autoBankT: number;
+  /** Boost meter 0–1 (fills as you bank) and burst time left. */
+  boostMeter: number;
+  burstT: number;
+  /** Walkthrough: on, what it's paused on, and what's been explained. */
+  walkthrough: boolean;
+  spot: { id: number; spot: Spot } | null;
+  spotsSeen: Spot[];
+  /** Eases to 0 during a walkthrough pause. */
+  timeScale: number;
+}
+
+/** mulberry32: small, fast, seedable. */
+export function createRng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Today's track number (India time), so everyone plays the same road each day. */
+export function dailySeed(now = new Date()): number {
+  const ist = new Date(now.getTime() + 5.5 * 3600 * 1000);
+  return ist.getUTCFullYear() * 10000 + (ist.getUTCMonth() + 1) * 100 + ist.getUTCDate();
+}
+
+export function createGame(seed: number, walkthrough = false): State {
+  const s: State = {
+    time: 0,
+    speed: 16,
+    distance: 0,
+    lane: 0,
+    laneX: 0,
+    jumpT: 0,
+    pocket: 0,
+    banked: 0,
+    gap: 0.62,
+    coins: 0,
+    melted: 0,
+    hits: 0,
+    banks: 0,
+    over: false,
+    outcome: null,
+    level: 1,
+    levelSaved: 0,
+    streak: 0,
+    ents: [],
+    nextRowAt: 14,
+    nextGateAt: 52,
+    nextId: 1,
+    events: [],
+    rng: createRng(seed),
+    hurtT: 0,
+    leap: false,
+    boost: { magnet: 0, shield: 0, sip: 0 },
+    autoBankT: 0,
+    boostMeter: 0.35,
+    burstT: 0,
+    walkthrough: false,
+    spot: null,
+    spotsSeen: [],
+    timeScale: 1,
+  };
+  s.walkthrough = walkthrough;
+  while (s.nextRowAt < VIEW) spawnRow(s);
+  return s;
+}
+
+export function input(s: State, dir: 'left' | 'right' | 'jump') {
+  if (s.over) return;
+  if (dir === 'jump') {
+    if (s.jumpT <= 0) {
+      s.jumpT = JUMP_TIME;
+      s.events.push({ kind: 'jump' });
+    }
+    return;
+  }
+  const next = Math.max(-1, Math.min(1, s.lane + (dir === 'left' ? -1 : 1))) as Lane;
+  if (next !== s.lane) {
+    s.lane = next;
+    s.events.push({ kind: 'lane' });
+  }
+}
+
+export function jumpHeight(s: State): number {
+  if (s.jumpT <= 0) {
+    s.leap = false;
+    return 0;
+  }
+  const total = s.leap ? LEAP_TIME : JUMP_TIME;
+  const p = 1 - s.jumpT / total;
+  return 4 * (s.leap ? 4.2 : JUMP_HEIGHT) * p * (1 - p);
+}
+
+const add = (s: State, kind: Kind, lane: Lane, z: number, extra: Partial<Ent> = {}) => {
+  s.ents.push({ id: s.nextId++, kind, lane, z, done: false, variant: Math.floor(s.rng() * 4), ...extra });
+};
+
+/** Lays out the next row of the road at s.nextRowAt (distance ahead of the start). */
+function spawnRow(s: State) {
+  const at = s.nextRowAt - s.distance;
+  const r = s.rng;
+  const lane = (Math.floor(r() * 3) - 1) as Lane;
+  const progress = difficulty(s);
+  // The Emergency Fund Jump at the end of each level: a clear run-up, then the broken flyover.
+  const levelEnd = Math.ceil(s.nextRowAt / LEVEL_LEN) * LEVEL_LEN;
+  if (levelEnd - s.nextRowAt < 34) {
+    if (!s.ents.some((e) => e.kind === 'chasm' && Math.abs(e.z + s.distance - levelEnd) < 1)) add(s, 'chasm', 0, levelEnd - s.distance);
+    // Coins and a last INVEST gate just before the run-up, to top up savings.
+    s.nextRowAt = levelEnd + 18;
+    return;
+  }
+  if (levelEnd - s.nextRowAt < 70 && levelEnd - s.nextRowAt >= 34 && !s.ents.some((e) => e.kind === 'gate' && Math.abs(e.z + s.distance - (levelEnd - 40)) < 3)) {
+    add(s, 'gate', lane, levelEnd - 40 - s.distance);
+    for (let i = 1; i <= 4; i++) add(s, 'coin', lane, levelEnd - 40 - s.distance - i * 2.6);
+  }
+
+  if (s.nextRowAt >= s.nextGateAt) {
+    // An INVEST gate, with a short trail of coins leading into it.
+    add(s, 'gate', lane, at);
+    for (let i = 1; i <= 3; i++) add(s, 'coin', lane, at - i * 2.6);
+    s.nextGateAt += 62 + r() * 26;
+    s.nextRowAt += 16;
+    return;
+  }
+
+  if (r() < 0.5 - progress * 0.1) {
+    // A line of coins in one lane (sometimes arcing over a FEE bar).
+    const n = 4 + Math.floor(r() * 3);
+    const withFee = r() < 0.3;
+    for (let i = 0; i < n; i++) add(s, 'coin', lane, at + i * 2.4);
+    if (withFee) add(s, 'fee', lane, at + n * 2.4 + 2);
+    else if (s.nextRowAt > 60 && r() < 0.22) add(s, (['magnet', 'shield', 'sip'] as Kind[])[Math.floor(r() * 3)], lane, at + n * 2.4 + 2.4);
+    s.nextRowAt += n * 2.4 + (withFee ? 8 : 6);
+    return;
+  }
+
+  // Obstacles: one or two lanes blocked, never all three.
+  const kinds: Kind[] = ['sale', 'fee', 'scooter'];
+  const k1 = kinds[Math.floor(r() * 3)];
+  add(s, k1, lane, at, k1 === 'scooter' ? { speed: 5 + r() * 3 } : {});
+  if (r() < 0.35 + progress * 0.35) {
+    const other = ([-1, 0, 1] as Lane[]).filter((l) => l !== lane);
+    const l2 = other[Math.floor(r() * 2)];
+    const k2 = kinds[Math.floor(r() * 3)];
+    add(s, k2, l2, at + (r() < 0.5 ? 0 : 5), k2 === 'scooter' ? { speed: 5 + r() * 3 } : {});
+    // A coin or two in the free lane as a reward for reading the road.
+    const free = ([-1, 0, 1] as Lane[]).find((l) => l !== lane && l !== l2)!;
+    add(s, 'coin', free, at);
+    add(s, 'coin', free, at + 2.4);
+  }
+  s.nextRowAt += 12 + r() * 6 - progress * 4;
+}
+
+function hit(s: State, kind: 'sale' | 'scooter' | 'fee') {
+  if (s.boost.shield > 0) {
+    s.boost.shield = 0;
+    s.hurtT = 0.2;
+    s.events.push({ kind: 'blocked' });
+    return;
+  }
+  const share = kind === 'sale' ? 0.35 : kind === 'scooter' ? 0.3 : 0.2;
+  const lost = Math.max(s.pocket * share, kind === 'fee' ? 3 : 4);
+  const taken = Math.min(lost, s.pocket);
+  s.pocket -= taken;
+  s.gap -= kind === 'fee' ? 0.1 : 0.17;
+  s.hits++;
+  s.streak = 0;
+  s.hurtT = 0.5;
+  s.events.push({ kind, amount: Math.round(taken) });
+}
+
+export function step(s: State, dtRaw: number) {
+  if (s.over) return;
+  const real = Math.min(dtRaw, 0.05);
+  updateSpot(s);
+  const target = s.spot ? 0 : 1;
+  s.timeScale += (target - s.timeScale) * Math.min(1, real * 7);
+  if (Math.abs(target - s.timeScale) < 0.02) s.timeScale = target;
+  const dt = real * s.timeScale;
+  if (dt <= 0) return;
+  s.time += dt;
+  const progress = difficulty(s);
+  s.burstT = Math.max(0, s.burstT - dt);
+  s.speed = 16 + 16 * progress + (s.burstT > 0 ? 12 : 0);
+  if (s.burstT > 0) s.gap += 0.05 * dt;
+  const move = s.speed * dt;
+  s.distance += move;
+  s.jumpT = Math.max(0, s.jumpT - dt);
+  s.hurtT = Math.max(0, s.hurtT - dt);
+  s.laneX += Math.sign(s.lane - s.laneX) * Math.min(Math.abs(s.lane - s.laneX), 9 * dt);
+
+  // Inflation: idle money melts; banked money compounds.
+  const melt = s.pocket * MELT_RATE * dt;
+  s.pocket -= melt;
+  s.melted += melt;
+  s.banked *= 1 + GROWTH_RATE * dt;
+
+  // Boosters.
+  s.boost.magnet = Math.max(0, s.boost.magnet - dt);
+  s.boost.sip = Math.max(0, s.boost.sip - dt);
+  s.boost.shield = Math.max(0, s.boost.shield - dt);
+  if (s.boost.sip > 0) {
+    s.autoBankT += dt;
+    if (s.autoBankT >= 1 && s.pocket >= 1) {
+      s.autoBankT = 0;
+      const amount = s.pocket;
+      s.banked += amount;
+      s.levelSaved += amount;
+      s.pocket = 0;
+      s.gap += 0.015;
+      s.events.push({ kind: 'autoBank', amount: Math.round(amount) });
+    }
+  }
+
+  // The Melt creeps up, faster later on and faster when you're carrying a lot of idle cash.
+  s.gap -= (0.018 + 0.03 * progress + Math.min(s.pocket, 150) * 0.00012) * dt;
+
+  const airborne = jumpHeight(s) > 0.55;
+  for (const e of s.ents) {
+    if (e.done) {
+      e.z -= move;
+      continue;
+    }
+    e.z -= move - (e.speed ?? 0) * dt;
+    if (e.z > 0.7 || e.z < -0.7) continue;
+    if (e.kind === 'chasm') {
+      e.done = true;
+      const need = jumpNeed(s.level);
+      if (s.levelSaved >= need) {
+        s.levelSaved = 0;
+        s.jumpT = LEAP_TIME;
+        s.leap = true;
+        s.level++;
+        s.gap = Math.min(1, s.gap + 0.25);
+        s.events.push({ kind: 'leap', amount: need });
+        s.events.push({ kind: 'levelUp', amount: s.level });
+      } else {
+        s.over = true;
+        s.outcome = 'fell';
+        s.events.push({ kind: 'fell', amount: need });
+        return;
+      }
+      continue;
+    }
+    // The magnet pulls in coins from every lane.
+    const reach = e.kind === 'coin' && s.boost.magnet > 0 ? 2.5 : 0.45;
+    if (Math.abs(e.lane - s.laneX) > reach) continue;
+    switch (e.kind) {
+      case 'coin':
+        e.done = true;
+        s.streak++;
+        const mult = s.streak >= 24 ? 3 : s.streak >= 10 ? 2 : 1;
+        if (s.streak === 10 || s.streak === 24) s.events.push({ kind: 'combo', amount: mult });
+        s.pocket += COIN_VALUE * mult;
+        s.coins++;
+        s.gap += 0.0015;
+        s.events.push({ kind: 'coin', amount: COIN_VALUE });
+        break;
+      case 'gate': {
+        e.done = true;
+        const amount = s.pocket;
+        s.banked += amount;
+        s.levelSaved += amount;
+        s.pocket = 0;
+        s.banks++;
+        s.boostMeter = Math.min(1, s.boostMeter + 0.12 + Math.min(amount, 80) * 0.004);
+        s.gap += amount > 0 ? 0.05 + Math.min(amount, 120) * 0.0011 : 0.01;
+        s.events.push({ kind: 'bank', amount: Math.round(amount) });
+        break;
+      }
+      case 'magnet':
+      case 'shield':
+      case 'sip':
+        e.done = true;
+        s.boost[e.kind] = BOOSTER_TIME[e.kind];
+        s.gap += 0.02;
+        s.events.push({ kind: 'booster', booster: e.kind });
+        break;
+      case 'fee':
+        if (airborne) break;
+        e.done = true;
+        hit(s, 'fee');
+        break;
+      case 'sale':
+      case 'scooter':
+        e.done = true;
+        hit(s, e.kind);
+        break;
+    }
+  }
+  s.gap = Math.min(1, s.gap);
+  s.ents = s.ents.filter((e) => e.z > -12);
+  while (s.nextRowAt - s.distance < VIEW) spawnRow(s);
+
+  if (s.gap <= 0) {
+    s.gap = 0;
+    s.over = true;
+    s.outcome = 'caught';
+    s.events.push({ kind: 'caught' });
+  } else if (false) {
+    s.over = true;
+    s.outcome = 'finished';
+    // Anything still in your pocket at the end is banked (it's yours), after The Melt's share.
+    s.banked += s.pocket;
+    s.pocket = 0;
+    s.events.push({ kind: 'finished' });
+  }
+}
+
+/** The run's score: what you banked, in rupees. */
+/** The run's score: savings banked plus distance travelled (endless mode). */
+export const score = (s: State) => Math.round(s.banked + s.distance / 4);
+
+/** How much better than "cash in a drawer" you did: banked vs every coin grabbed, as a %. */
+export function beatBy(s: State): number {
+  const grabbed = s.coins * COIN_VALUE;
+  if (grabbed <= 0) return 0;
+  return Math.round((s.banked / grabbed - 1) * 100);
+}
+
+/** Demo/attract mode: steer toward coins and gates, away from obstacles, jump FEE bars. */
+export function autopilot(s: State) {
+  if (s.over) return;
+  const ahead = s.ents.filter((e) => !e.done && e.z > 0 && e.z < 22);
+  const lanes: Lane[] = [-1, 0, 1];
+  const value = (l: Lane) => {
+    let v = l === s.lane ? 0.5 : 0;
+    for (const e of ahead) {
+      if (e.lane !== l) continue;
+      const near = 1 / (1 + e.z * 0.15);
+      if (e.kind === 'coin') v += 1 * near;
+      else if (e.kind === 'gate') v += (s.pocket > 0 ? 6 : 1) * near;
+      else if (e.kind === 'fee') v -= 0.5 * near;
+      else v -= 12 * near;
+    }
+    return v;
+  };
+  const best = lanes.reduce((a, b) => (value(b) > value(a) ? b : a), s.lane);
+  if (best < s.lane && Math.abs(s.laneX - s.lane) < 0.2) input(s, 'left');
+  else if (best > s.lane && Math.abs(s.laneX - s.lane) < 0.2) input(s, 'right');
+  if (ahead.some((e) => e.kind === 'fee' && e.lane === s.lane && e.z < 4.5 && e.z > 1.5)) input(s, 'jump');
+}
+
+const SPOT_OF: Partial<Record<Kind, Spot>> = { coin: 'coin', gate: 'gate', sale: 'sale', fee: 'fee', scooter: 'scooter', magnet: 'booster', shield: 'booster', sip: 'booster' };
+
+function updateSpot(s: State) {
+  if (!s.walkthrough || s.spot) return;
+  let best: Ent | null = null;
+  for (const e of s.ents) {
+    if (e.done || e.z > SPOT_Z || e.z < 4) continue;
+    const spot = SPOT_OF[e.kind];
+    if (!spot || s.spotsSeen.includes(spot)) continue;
+    if (!best || e.z < best.z) best = e;
+  }
+  if (!best) return;
+  const spot = SPOT_OF[best.kind]!;
+  s.spotsSeen.push(spot);
+  s.spot = { id: best.id, spot };
+  s.events.push({ kind: 'spot' });
+}
+
+/** Walkthrough: carry on (a tap, a swipe, or after a moment). */
+export function releaseSpot(s: State) {
+  s.spot = null;
+}
+
+/** Walkthrough: Skip, no more stops. */
+export function endWalkthrough(s: State) {
+  s.spot = null;
+  s.walkthrough = false;
+}
+
+export const BURST_TIME = 2.2;
+
+/** Boost: spend a full meter for a burst of speed that pulls you away from The Melt. */
+export function burst(s: State): boolean {
+  if (s.over || s.boostMeter < 1 || s.burstT > 0) return false;
+  s.boostMeter = 0;
+  s.burstT = BURST_TIME;
+  s.events.push({ kind: 'burst' });
+  return true;
+}
+
+/** 0 → 1 over the first several levels, with a little ramp inside each level. */
+export function difficulty(s: State): number {
+  const inLevel = (s.distance % LEVEL_LEN) / LEVEL_LEN;
+  return Math.min(1, (s.level - 1) * 0.16 + inLevel * 0.12);
+}

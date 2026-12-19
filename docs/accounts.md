@@ -104,6 +104,27 @@ The teen's screen explains why: "You're under 18, so a parent or guardian signs 
                       && request.resource.data.handle is string && request.resource.data.handle.size() <= 32;
        }
 
+       // Beat The Melt (web game): public daily leaderboard. Nickname + score only, no accounts.
+       match /btmDays/{day}/scores/{id} {
+         allow read: if true;
+         allow create: if request.resource.data.keys().hasOnly(['name', 'score', 'coins'])
+                       && request.resource.data.name is string
+                       && request.resource.data.name.size() >= 1 && request.resource.data.name.size() <= 16
+                       && request.resource.data.score is int
+                       && request.resource.data.score >= 0 && request.resource.data.score <= 200000
+                       && request.resource.data.coins is int && request.resource.data.coins <= 5000;
+         allow update, delete: if false;
+       }
+
+       // Beat The Melt waitlist: anyone can join (email or mobile); nobody can read it from the web.
+       match /waitlist/{id} {
+         allow create: if request.resource.data.keys().hasOnly(['contact', 'source'])
+                       && request.resource.data.contact is string
+                       && request.resource.data.contact.size() >= 10 && request.resource.data.contact.size() <= 120
+                       && request.resource.data.source is string && request.resource.data.source.size() <= 32;
+         allow read, update, delete: if false;
+       }
+
        // Friend duels: the creator owns side a; one friend can claim side b. Scores are never stored.
        match /duels/{code} {
          allow read: if signedIn();

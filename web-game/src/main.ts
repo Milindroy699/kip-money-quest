@@ -1,0 +1,847 @@
+/** Beat The Melt: the loop, controls, HUD, sound, end screen and sharing. */
+import { autopilot, beatBy, burst, jumpNeed, LEVEL_LEN, BOOSTER_TIME, COIN_VALUE, createGame, dailySeed, endWalkthrough, input, releaseSpot, score, SPOTS, step, type State } from './game';
+import * as THREE from 'three';
+
+import { cleanContact, cleanName, joinWaitlist, leaderboardOn, submitScore, topScores } from './leaderboard';
+import { initAnalytics, track } from './analytics';
+import { Music } from './music';
+import { DISTRICTS } from './landmarks';
+import { World } from './world';
+
+const IOS_URL = 'https://apps.apple.com/app/id6829607552';
+const ANDROID_URL = 'https://play.google.com/store/apps/details?id=com.finlit.kipmoneyquest';
+const SHARE_URL = location.origin + location.pathname;
+
+const TIPS = [
+  'Cash left idle loses value every year. That is inflation, The Melt.',
+  'Investing early beats investing more later. Time does the heavy lifting.',
+  'A SIP (a little every month) builds the habit and smooths out market ups and downs.',
+  'Fees look tiny but compound too, against you. Always check them.',
+  '"Hot tips" and "70% off" are designed to make you act fast. Slow down.',
+  'Growth on growth is compounding: the longer it runs, the faster it snowballs.',
+];
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const canvas = $<HTMLCanvasElement>('game');
+// Loader: real progress from every texture the scene loads.
+THREE.DefaultLoadingManager.onProgress = (_url, done, total) => {
+  const pct = Math.round((done / Math.max(total, 1)) * 100);
+  const fill = document.getElementById('load-fill');
+  if (fill) fill.style.width = `${pct}%`;
+  const label = document.getElementById('load-text');
+  if (label) label.textContent = `${pct < 50 ? "Packing Kip's backpack…" : pct < 90 ? 'Waking up The Melt…' : 'Ready, set…'} ${pct}%`;
+};
+const loaded = new Promise<void>((resolve) => {
+  THREE.DefaultLoadingManager.onLoad = () => resolve();
+  window.setTimeout(resolve, 6000);
+});
+initAnalytics();
+const world = new World(canvas);
+
+// ---- Track: today's, or a friend's challenge -------------------------------------------
+const params = new URLSearchParams(location.search);
+const challengeSeed = Number(params.get('seed')) || 0;
+const challengeScore = Number(params.get('score')) || 0;
+const challengeName = (params.get('from') ?? '').slice(0, 20);
+const seed = challengeSeed || dailySeed();
+const demo = params.has('demo');
+const bestKey = `btm-best-${seed}`;
+const readBest = () => {
+  try {
+    return Number(localStorage.getItem(bestKey)) || 0;
+  } catch {
+    return 0;
+  }
+};
+const writeBest = (v: number) => {
+  try {
+    localStorage.setItem(bestKey, String(v));
+  } catch {
+    /* private mode: fine */
+  }
+};
+
+// ---- Sound --------------------------------------------------------------------------------
+let muted = false;
+try {
+  muted = localStorage.getItem('btm-muted') === '1';
+} catch {
+  /* ignore */
+}
+const sfx: Record<string, HTMLAudioElement> = {};
+for (const k of ['coin', 'bank', 'hit', 'melt', 'celebrate', 'wrong', 'correct']) sfx[k] = new Audio(`${k}.mp3`);
+const music = new Music();
+const play = (k: string, vol = 1) => {
+  if (muted) return;
+  const a = sfx[k].cloneNode() as HTMLAudioElement;
+  a.volume = vol;
+  a.play().catch(() => {});
+};
+const musicToggle = $('music-toggle');
+const paintMute = () => (musicToggle.textContent = muted ? 'MUSIC OFF' : 'MUSIC ON');
+paintMute();
+const toggleMute = () => {
+  muted = !muted;
+  try {
+    localStorage.setItem('btm-muted', muted ? '1' : '0');
+  } catch {
+    /* ignore */
+  }
+  paintMute();
+  if (muted) music.stop();
+  else if (game && !game.over && !pausedByUser) music.start();
+};
+musicToggle.addEventListener('click', toggleMute);
+
+// ---- UI -----------------------------------------------------------------------------------
+const hud = $('hud');
+const startPanel = $('start');
+const endPanel = $('end');
+const toastEl = $('toast');
+const hintEl = $('hint');
+let toastTimer = 0;
+const toast = (text: string, color: string) => {
+  toastEl.textContent = text;
+  toastEl.style.color = color;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 750);
+};
+
+$('best-line').textContent = readBest() ? `Your best on this track: ₹${readBest()}` : '';
+if (challengeSeed && challengeScore) {
+  const line = $('challenge-line');
+  line.textContent = `⚔️ ${challengeName || 'A friend'} banked ₹${challengeScore} on this track. Beat it!`;
+  line.classList.remove('hidden');
+}
+const utm = (src: string) => `?utm_source=web_game&utm_medium=${src}&utm_campaign=beat_the_melt`;
+
+// ---- Game ---------------------------------------------------------------------------------
+let game: State | null = null;
+let attract: State | null = null;
+let runT = 0;
+let hintStep = 0;
+
+// ---- Story opening (first play, or "Watch the story") ---------------------------------------
+const storyEl = $('story');
+/** The intro film (Google Flow), with captions timed to its shots. */
+const CAPTIONS: [number, string][] = [
+  [0.4, 'Kip’s town ran on coins. Every coin went a long way.'],
+  [4.2, 'Then <b>THE MELT</b> came: inflation. It quietly ate the value of everyone’s money.'],
+  [9.6, 'Casinos, “easy loans” and 70% sales lured people in.'],
+  [12.2, 'One small tortoise decided to fight back.'],
+  [15.4, 'Your mission: save enough to cross every broken bridge.'],
+];
+function playStory(then: () => void, autoplay = false) {
+  const video = $<HTMLVideoElement>('story-video');
+  const cap = $('story-cap');
+  storyEl.classList.remove('hidden');
+  startPanel.classList.add('hidden');
+  let shown = -1;
+  let finished = false;
+  const done = () => {
+    if (finished) return;
+    finished = true;
+    video.pause();
+    video.ontimeupdate = null;
+    video.onended = null;
+    storyEl.classList.add('hidden');
+    cap.classList.remove('on');
+    then();
+  };
+  video.ontimeupdate = () => {
+    let i = -1;
+    for (let k = 0; k < CAPTIONS.length; k++) if (video.currentTime >= CAPTIONS[k][0]) i = k;
+    if (i !== shown) {
+      shown = i;
+      cap.classList.remove('on');
+      if (i >= 0)
+        window.setTimeout(() => {
+          cap.innerHTML = CAPTIONS[i][1];
+          cap.classList.add('on');
+        }, 180);
+    }
+  };
+  video.onended = done;
+  video.onerror = done;
+  video.currentTime = 0;
+  // Before any tap, browsers only allow muted playback: offer a sound button.
+  video.muted = autoplay || muted;
+  const soundBtn = $('story-sound');
+  soundBtn.classList.toggle('hidden', !video.muted || muted);
+  soundBtn.onclick = (e) => {
+    e.stopPropagation();
+    video.muted = false;
+    soundBtn.classList.add('hidden');
+  };
+  video.play().catch(() => {
+    // Autoplay with sound blocked: try muted, else skip straight to the run.
+    video.muted = true;
+    video.play().catch(done);
+  });
+  $('story-skip').onclick = (e) => {
+    e.stopPropagation();
+    done();
+  };
+}
+$('story-replay').addEventListener('click', () => playStory(() => startPanel.classList.remove('hidden')));
+
+/** Run intro: the camera faces Kip (The Melt looming behind), counts down, then swings behind him. */
+let countdown = 0;
+const COUNTDOWN = 3.2;
+const cdEl = $('countdown');
+let cdShown = '';
+function paintCountdown() {
+  const n = countdown > 2.2 ? '3' : countdown > 1.2 ? '2' : countdown > 0.25 ? '1' : 'GO!';
+  if (n !== cdShown) {
+    cdShown = n;
+    cdEl.textContent = n;
+    cdEl.classList.remove('pop');
+    void cdEl.offsetWidth;
+    cdEl.classList.add('pop');
+    play(n === 'GO!' ? 'bank' : 'coin', 0.6);
+  }
+}
+
+function begin() {
+  let seenStory = true;
+  try {
+    seenStory = localStorage.getItem('btm-story') === 'done';
+    localStorage.setItem('btm-story', 'done');
+  } catch {
+    /* ignore */
+  }
+  start();
+  void seenStory;
+}
+
+function start() {
+  attract = null;
+  track('run_start', { seed });
+  world.clear();
+  let firstTime = true;
+  try {
+    firstTime = localStorage.getItem('btm-walkthrough') !== 'done';
+    localStorage.setItem('btm-walkthrough', 'done');
+  } catch {
+    /* ignore */
+  }
+  game = createGame(seed, firstTime && !demo);
+  runT = 0;
+  hintStep = 0;
+  startPanel.classList.add('hidden');
+  endPanel.classList.add('hidden');
+  hud.classList.remove('hidden');
+  countdown = demo ? 0 : COUNTDOWN;
+  cdShown = '';
+  cdEl.classList.toggle('hidden', countdown <= 0);
+  if (!muted) music.start();
+}
+
+function finish(s: State) {
+  music.stop();
+  const sc = score(s);
+  track('run_end', { level: s.level, score: sc, outcome: s.outcome ?? 'none' });
+  const isBest = sc > readBest();
+  const best = Math.max(readBest(), sc);
+  $('new-best').classList.toggle('hidden', !isBest || sc <= 0);
+  setupSocials(s);
+  void liveBoard(sc);
+  writeBest(best);
+  const caught = s.outcome === 'caught' || s.outcome === 'fell';
+  const fell = s.outcome === 'fell';
+  play(caught ? 'melt' : 'celebrate', 0.8);
+  $('end-kicker').textContent = fell ? `FELL AT THE LEVEL ${s.level} JUMP` : caught ? `CAUGHT BY THE MELT · LEVEL ${s.level}` : 'RUN COMPLETE';
+  $('end-title').textContent = fell ? 'Not enough saved!' : caught ? 'The Melt got you!' : 'You outran The Melt!';
+  $('end-score').textContent = sc.toLocaleString('en-IN');
+  const by = beatBy(s);
+  $('end-line').textContent = fell
+    ? `You needed ₹${jumpNeed(s.level)} saved this stage but had ₹${Math.round(s.levelSaved)}. Impulse buys and fees ate the difference. An emergency fund is what gets you over life’s gaps.`
+    : caught
+    ? `You reached level ${s.level}. Bank coins sooner: idle cash is what The Melt feeds on.`
+    : by > 0
+      ? `Your banked coins grew ${by}% more than the coins you grabbed. That’s compounding beating inflation.`
+      : `The Melt ate ₹${Math.round(s.melted)} of idle cash. Bank at the green INVEST gates to keep it growing.`;
+  $('end-level').textContent = `LEVEL ${s.level}`;
+  $('end-tip').textContent = TIPS[Math.floor(Math.random() * TIPS.length)];
+  if (challengeScore) {
+    $('end-kicker').textContent = sc > challengeScore ? `YOU BEAT ${(challengeName || 'YOUR FRIEND').toUpperCase()}! 🏆` : `${(challengeName || 'YOUR FRIEND').toUpperCase()} STILL LEADS (₹${challengeScore})`;
+  }
+  $('submit').classList.toggle('hidden', !leaderboardOn || sc <= 0);
+  $('rank').classList.add('hidden');
+  hud.classList.add('hidden');
+  window.setTimeout(() => endPanel.classList.remove('hidden'), caught ? 900 : 400);
+}
+
+function handleEvents(s: State) {
+  for (const e of s.events.splice(0)) {
+    switch (e.kind) {
+      case 'coin':
+        play('coin', 0.5);
+        world.burst(0xffd54a, 5);
+        break;
+      case 'bank':
+        play('bank', 0.9);
+        world.burst(0x5df2a8, 14);
+        toast(e.amount ? `BANKED +₹${e.amount}` : 'NOTHING TO BANK', '#148a55');
+        navigator.vibrate?.(30);
+        break;
+      case 'sale':
+        play('hit', 0.8);
+        world.hurt();
+        toast(`IMPULSE BUY −₹${e.amount}`, '#e23c3c');
+        navigator.vibrate?.(80);
+        break;
+      case 'scooter':
+        play('hit', 0.8);
+        world.hurt();
+        toast(`CRASH! −₹${e.amount}`, '#e23c3c');
+        navigator.vibrate?.(80);
+        break;
+      case 'fee':
+        play('wrong', 0.8);
+        world.hurt();
+        toast(`FEE −₹${e.amount}`, '#e23c3c');
+        navigator.vibrate?.(50);
+        break;
+      case 'combo':
+        play('correct', 0.9);
+        banner(`${e.amount}X`, e.amount === 3 ? 'COIN STREAK!' : 'COMBO!');
+        break;
+      case 'leap':
+        music.sting();
+        play('celebrate', 0.7);
+        world.burst(0x4ade80, 24);
+        toast('JUMP CLEARED! 🏦', '#148a55');
+        break;
+      case 'levelUp': {
+        const d = DISTRICTS[(e.amount! - 1) % DISTRICTS.length];
+        window.setTimeout(() => banner(`LEVEL ${e.amount}`, `${d.emoji} ${d.name}`), 900);
+        break;
+      }
+      case 'fell':
+        play('melt', 0.9);
+        finish(s);
+        break;
+      case 'booster': {
+        play('correct', 0.8);
+        world.burst(0x9ad7ff, 12);
+        const b = e.booster!;
+        toast({ magnet: '🧲 COIN MAGNET!', shield: '🛡️ FD SHIELD!', sip: '🔁 SIP AUTO-BANK!' }[b], b === 'magnet' ? '#e23c3c' : b === 'shield' ? '#2f6fd6' : '#0f766e');
+        break;
+      }
+      case 'blocked':
+        play('bank', 0.7);
+        toast('🛡️ SHIELD SAVED YOU!', '#2f6fd6');
+        break;
+      case 'autoBank':
+        play('bank', 0.4);
+        if (e.amount) toast(`SIP +₹${e.amount}`, '#0f766e');
+        break;
+      case 'spot':
+        showSpot(s);
+        play('correct', 0.35);
+        break;
+      case 'caught':
+      case 'finished':
+        finish(s);
+        break;
+    }
+  }
+}
+
+let bannerTimer = 0;
+function banner(big: string, small: string) {
+  const el = document.createElement('div');
+  el.className = 'big-banner';
+  el.innerHTML = `${big}<small></small>`;
+  el.querySelector('small')!.textContent = small;
+  hud.appendChild(el);
+  clearTimeout(bannerTimer);
+  bannerTimer = window.setTimeout(() => el.remove(), 1500);
+  window.setTimeout(() => el.remove(), 1600);
+}
+
+const HINTS: [number, string][] = [
+  [0.6, 'Swipe ← → to grab coins'],
+  [6, 'Swipe ↑ to jump the FEE bars'],
+  [11, 'Run through green INVEST gates to bank!'],
+  [17, 'Idle coins melt. Bank them often!'],
+  [24, 'Save enough to clear the Emergency Fund Jump!'],
+];
+function hints(t: number) {
+  if (game?.walkthrough || game?.spot) return;
+  if (hintStep < HINTS.length && t >= HINTS[hintStep][0]) {
+    hintEl.textContent = HINTS[hintStep][1];
+    hintEl.classList.remove('hidden');
+    hintStep++;
+    window.setTimeout(() => hintEl.classList.add('hidden'), 2600);
+  }
+}
+
+// ---- Walkthrough card: what's good, what's bad -------------------------------------------
+const spotEl = $('spot');
+let spotTimer = 0;
+function showSpot(s: State) {
+  if (!s.spot) return;
+  const info = SPOTS[s.spot.spot];
+  spotEl.className = `spot ${info.good ? 'good' : 'bad'}`;
+  $('spot-badge').textContent = info.good ? '✓ GOOD' : '✗ BAD';
+  $('spot-title').textContent = info.title;
+  $('spot-line').textContent = info.line;
+  $('spot-move').textContent = `👉 ${info.move}`;
+  clearTimeout(spotTimer);
+  spotTimer = window.setTimeout(() => hideSpot(true), 3600);
+}
+function hideSpot(release: boolean) {
+  clearTimeout(spotTimer);
+  spotEl.classList.add('hidden');
+  if (release && game) releaseSpot(game);
+}
+spotEl.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  hideSpot(true);
+});
+$('spot-skip').addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  hideSpot(false);
+  if (game) endWalkthrough(game);
+});
+
+function boosterHud(s: State) {
+  for (const b of ['magnet', 'shield', 'sip'] as const) {
+    const el = $(`b-${b}`);
+    const left = s.boost[b];
+    el.classList.toggle('hidden', left <= 0);
+    if (left > 0) (el.querySelector('i') as HTMLElement).style.width = `${(left / BOOSTER_TIME[b]) * 100}%`;
+  }
+}
+
+// ---- Pause ---------------------------------------------------------------------------------
+let pausedByUser = false;
+const pausePanel = $('pause');
+function setPaused(on: boolean) {
+  if (!game || game.over) return;
+  pausedByUser = on;
+  pausePanel.classList.toggle('hidden', !on);
+  if (on) music.stop();
+  else if (!muted) music.start();
+  last = performance.now();
+}
+$('pause-btn').addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  setPaused(true);
+});
+$('resume').addEventListener('click', () => setPaused(false));
+$('restart').addEventListener('click', () => {
+  pausedByUser = false;
+  pausePanel.classList.add('hidden');
+  start();
+});
+$('menu').addEventListener('click', () => {
+  pausedByUser = false;
+  pausePanel.classList.add('hidden');
+  music.stop();
+  game = null;
+  world.clear();
+  hud.classList.add('hidden');
+  startPanel.classList.remove('hidden');
+});
+
+function doBurst() {
+  if (game && burst(game)) {
+    music.sting();
+    document.body.classList.add('bursting');
+    window.setTimeout(() => document.body.classList.remove('bursting'), 2200);
+  }
+}
+$('boost-btn').addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  doBurst();
+});
+
+// ---- Controls -----------------------------------------------------------------------------
+window.addEventListener('keydown', (e) => {
+  if (!game || game.over) {
+    if ((e.key === 'Enter' || e.key === ' ') && !startPanel.classList.contains('hidden')) start();
+    return;
+  }
+  if (e.key === 'p' || e.key === 'Escape') {
+    setPaused(!pausedByUser);
+    return;
+  }
+  if (e.key === 'm') {
+    toggleMute();
+    return;
+  }
+  if (pausedByUser) return;
+  if (game.spot) hideSpot(true);
+  if (e.key === 'Shift' || e.key === 'b') {
+    doBurst();
+    return;
+  }
+  if (e.key === 'ArrowLeft' || e.key === 'a') input(game, 'left');
+  else if (e.key === 'ArrowRight' || e.key === 'd') input(game, 'right');
+  else if (e.key === ' ' && game.boostMeter >= 1) doBurst();
+  else if (e.key === 'ArrowUp' || e.key === 'w' || e.key === ' ') input(game, 'jump');
+  else return;
+  e.preventDefault();
+});
+let touch: { x: number; y: number; used: boolean } | null = null;
+canvas.addEventListener('pointerdown', (e) => (touch = { x: e.clientX, y: e.clientY, used: false }));
+window.addEventListener('pointermove', (e) => {
+  if (!touch || touch.used || !game || game.over) return;
+  const dx = e.clientX - touch.x;
+  const dy = e.clientY - touch.y;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 26) return;
+  touch.used = true;
+  if (game.spot) hideSpot(true);
+  if (Math.abs(dx) > Math.abs(dy)) input(game, dx > 0 ? 'right' : 'left');
+  else if (dy < 0) input(game, 'jump');
+});
+let lastTap = 0;
+window.addEventListener('pointerup', (e) => {
+  if (touch && !touch.used && e.target === canvas) {
+    const now = performance.now();
+    if (now - lastTap < 280) doBurst();
+    lastTap = now;
+  }
+  // A quick tap (no swipe): tap the left or right side to switch lanes.
+  if (touch && !touch.used && game && game.spot) hideSpot(true);
+  else if (touch && !touch.used && game && !game.over && e.target === canvas) input(game, e.clientX < innerWidth / 2 ? 'left' : 'right');
+  touch = null;
+});
+
+$('play').addEventListener('click', begin);
+
+// ---- Leaderboard ---------------------------------------------------------------------------
+const boardPanel = $('board');
+let myName = '';
+try {
+  myName = localStorage.getItem('btm-name') ?? '';
+} catch {
+  /* ignore */
+}
+async function showBoard(highlight?: string) {
+  boardPanel.classList.remove('hidden');
+  const list = $('board-list');
+  list.innerHTML = '<li class="muted">Loading…</li>';
+  if (!leaderboardOn) {
+    list.innerHTML = '<li class="muted">The leaderboard isn’t set up yet.</li>';
+    return;
+  }
+  try {
+    const rows = await topScores(seed, 25);
+    list.innerHTML = rows.length ? '' : '<li class="muted">No scores yet today. Be the first!</li>';
+    rows.forEach((r, i) => {
+      const li = document.createElement('li');
+      if (highlight && r.name === highlight) li.className = 'me';
+      li.innerHTML = `<span class="pos">${i + 1}</span><span></span><span>₹${r.score}</span>`;
+      li.children[1].textContent = r.name;
+      list.appendChild(li);
+    });
+  } catch {
+    list.innerHTML = '<li class="muted">Couldn’t load the leaderboard. Check your connection.</li>';
+  }
+}
+$('board-open').addEventListener('click', () => showBoard(myName));
+$('board-close').addEventListener('click', () => boardPanel.classList.add('hidden'));
+$<HTMLInputElement>('name').value = myName;
+$<HTMLFormElement>('submit').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  if (!game) return;
+  const g = game;
+  const name = cleanName($<HTMLInputElement>('name').value);
+  if (!name) return;
+  myName = name;
+  try {
+    localStorage.setItem('btm-name', name);
+  } catch {
+    /* ignore */
+  }
+  const form = $('submit');
+  form.classList.add('hidden');
+  const ok = await submitScore(seed, { name, score: score(g), coins: g.coins }).catch(() => false);
+  if (ok) track('leaderboard_post', { score: score(g) });
+  const rank = $('rank');
+  rank.classList.remove('hidden');
+  if (!ok) {
+    rank.textContent = 'Couldn’t post your score. Try again later.';
+    form.classList.remove('hidden');
+    return;
+  }
+  const rows = await topScores(seed, 100).catch(() => [] as { name: string; score: number }[]);
+  const pos = rows.findIndex((r) => r.name === name && r.score === score(g)) + 1;
+  rank.textContent = pos ? `You’re #${pos} on today’s global board! 🏆 Tap to see it.` : 'Posted! Tap to see the leaderboard.';
+  void liveBoard(score(g), name);
+  rank.onclick = () => showBoard(name);
+});
+$('again').addEventListener('click', start);
+$('end-menu').addEventListener('click', () => {
+  endPanel.classList.add('hidden');
+  game = null;
+  world.clear();
+  startPanel.classList.remove('hidden');
+});
+$<HTMLFormElement>('waitlist').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const note = $('wl-note');
+  const contact = cleanContact($<HTMLInputElement>('wl-contact').value);
+  if (!contact) {
+    note.textContent = 'Please enter a valid email or 10-digit mobile number.';
+    return;
+  }
+  const ok = await joinWaitlist(contact, 'web_game').catch(() => false);
+  if (ok) track('waitlist_join', { kind: contact.includes('@') ? 'email' : 'phone' });
+  note.textContent = ok ? '🎉 You’re on the list! We’ll tell you when Kip launches.' : 'Couldn’t save that. Please try again later.';
+  if (ok) $<HTMLInputElement>('wl-contact').value = '';
+});
+
+// ---- Live leaderboard on the end screen (projected rank before posting) ----------------------
+async function liveBoard(sc: number, postedAs?: string) {
+  const panel = $('live-board');
+  if (!leaderboardOn) {
+    $('lb-rows').innerHTML = '<li class="gap">The global board opens soon.</li>';
+    return;
+  }
+  let rows: { name: string; score: number }[] = [];
+  try {
+    rows = await topScores(seed, 100);
+  } catch {
+    $('lb-rows').innerHTML = '<li class="gap">The global board opens soon. Your best is saved on this device.</li>';
+    return;
+  }
+  panel.classList.remove('hidden');
+  const all = postedAs ? rows : [...rows, { name: 'YOU', score: sc }].sort((a, b) => b.score - a.score);
+  const me = postedAs ? all.findIndex((r) => r.name === postedAs && r.score === sc) : all.findIndex((r) => r.name === 'YOU' && r.score === sc);
+  const list = $('lb-rows');
+  list.innerHTML = '';
+  const add = (i: number) => {
+    const li = document.createElement('li');
+    if (i === me) li.className = 'you';
+    li.innerHTML = `<span>${i + 1}</span><span></span><span>${all[i].score.toLocaleString('en-IN')}</span>`;
+    li.children[1].textContent = i === me && !postedAs ? 'YOU · UNSAVED' : all[i].name;
+    list.appendChild(li);
+  };
+  for (let i = 0; i < Math.min(3, all.length); i++) add(i);
+  if (me > 3) {
+    const gap = document.createElement('li');
+    gap.className = 'gap';
+    gap.textContent = '⋯';
+    list.appendChild(gap);
+  }
+  for (let i = Math.max(3, me - 1); i <= Math.min(all.length - 1, me + 1); i++) add(i);
+  const ahead = me > 0 ? all[me - 1] : null;
+  $('lb-proj').textContent = me < 0 ? '' : `${postedAs ? 'RANK' : 'PROJECTED'} #${me + 1}${ahead ? ` · ${(ahead.score - sc).toLocaleString('en-IN')} PTS BEHIND #${me}` : ' · TOP OF THE BOARD! 👑'}`;
+}
+
+// ---- Share everywhere ------------------------------------------------------------------------
+function setupSocials(s: State) {
+  const url = `${SHARE_URL}?utm_source=web_game&utm_medium=social&utm_campaign=beat_the_melt`;
+  const text = `I reached level ${s.level} (${score(s).toLocaleString('en-IN')} pts) in Beat The Melt 🐢💸 How far can your savings take you?`;
+  const u = encodeURIComponent(url);
+  const t = encodeURIComponent(text);
+  $('sh-wa').onclick = () => track('share', { method: 'whatsapp' });
+  $('sh-x').onclick = () => track('share', { method: 'x' });
+  $<HTMLAnchorElement>('sh-wa').href = `https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`;
+  $<HTMLAnchorElement>('sh-x').href = `https://x.com/intent/post?text=${t}&url=${u}`;
+  $('sh-copy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(`${text} ${url}`);
+      track('share', { method: 'copy' });
+      $('sh-copy').textContent = 'Copied ✓';
+      window.setTimeout(() => ($('sh-copy').textContent = 'Copy link'), 1600);
+    } catch {
+      /* ignore */
+    }
+  };
+}
+
+// ---- Sharing ------------------------------------------------------------------------------
+async function shareCard(s: State): Promise<File | null> {
+  const c = document.createElement('canvas');
+  c.width = 1080;
+  c.height = 1350;
+  const g = c.getContext('2d')!;
+  const gr = g.createLinearGradient(0, 0, 0, 1350);
+  gr.addColorStop(0, '#5b3f8c');
+  gr.addColorStop(0.55, '#f08a7e');
+  gr.addColorStop(1, '#ffd39a');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 1080, 1350);
+  // The current frame of the game, as the backdrop.
+  g.globalAlpha = 0.55;
+  g.drawImage(canvas, 0, 0, 1080, (1080 * canvas.height) / canvas.width);
+  g.globalAlpha = 1;
+  g.fillStyle = 'rgba(255,248,236,0.95)';
+  g.beginPath();
+  g.roundRect(80, 300, 920, 760, 48);
+  g.fill();
+  g.fillStyle = '#148a55';
+  g.textAlign = 'center';
+  g.font = '800 40px Inter, sans-serif';
+  g.fillText('BEAT THE MELT · MY FINANCIAL JOURNEY', 540, 390);
+  g.fillStyle = '#1e2a3a';
+  g.font = '800 170px "Baloo 2", sans-serif';
+  g.fillText(`LEVEL ${s.level}`, 540, 600);
+  g.font = '700 48px Inter, sans-serif';
+  g.fillText(`${score(s).toLocaleString('en-IN')} points · ₹${Math.round(s.banked)} saved`, 540, 690);
+  g.fillStyle = '#6d28d9';
+  g.font = '800 56px "Baloo 2", sans-serif';
+  g.fillText('How far can your savings take you?', 540, 850);
+  g.fillStyle = '#5b6676';
+  g.font = '600 34px Inter, sans-serif';
+  g.fillText(SHARE_URL.replace(/^https?:\/\//, ''), 540, 960);
+  try {
+    const kip = new Image();
+    kip.src = 'kip_back.webp';
+    await kip.decode();
+    g.drawImage(kip, 840, 1080, 150, 200);
+  } catch {
+    /* fine without */
+  }
+  const blob = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'));
+  return blob ? new File([blob], 'beat-the-melt.png', { type: 'image/png' }) : null;
+}
+
+function toastOnPanel(text: string) {
+  const b = $('challenge');
+  const old = b.textContent;
+  b.textContent = text;
+  window.setTimeout(() => (b.textContent = old), 1800);
+}
+
+// ---- Loop ---------------------------------------------------------------------------------
+function resize() {
+  world.resize(innerWidth, innerHeight);
+}
+window.addEventListener('resize', resize);
+resize();
+
+let last = performance.now();
+let t = 0;
+let paused = false;
+document.addEventListener('visibilitychange', () => {
+  paused = document.hidden;
+  if (paused) music.stop();
+  else if (game && !game.over && !muted) music.start();
+  last = performance.now();
+});
+
+function frame(now: number) {
+  requestAnimationFrame(frame);
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  if (paused || pausedByUser) return;
+  t += dt;
+  if (game && !game.over && countdown > 0) {
+    if (countdown > 50) return void world.update(game, 0, t, dt);
+    countdown -= dt;
+    paintCountdown();
+    if (countdown <= 0) window.setTimeout(() => cdEl.classList.add('hidden'), 450);
+    world.intro = Math.max(0, Math.min(1, 1 - (countdown - 0.3) / (COUNTDOWN - 0.6)));
+    world.update(game, 0, t, dt);
+  } else if (game && !game.over) {
+    world.intro = 1;
+    const before = game.distance;
+    if (demo) autopilot(game);
+    step(game, dt);
+    runT += dt;
+    hints(runT);
+    handleEvents(game);
+    world.update(game, game.distance - before, t, dt);
+    $('pocket').textContent = String(Math.round(game.pocket));
+    $('banked').textContent = String(Math.round(game.banked));
+    $('danger').classList.toggle('hidden', !(game.gap < 0.3 && game.pocket > COIN_VALUE));
+    boosterHud(game);
+    $('clock').textContent = `LEVEL ${game.level}`;
+    const need = jumpNeed(game.level);
+    const saved = Math.round(game.levelSaved);
+    $('fund-fill').style.width = `${Math.min(100, (saved / need) * 100)}%`;
+    $('fund-txt').textContent = `₹${saved} / ₹${need}`;
+    const fund = $('fund');
+    fund.classList.toggle('ready', saved >= need);
+    const toJump = LEVEL_LEN - (game.distance % LEVEL_LEN);
+    const warn = $('jump-warn');
+    warn.classList.toggle('hidden', toJump > 110);
+    warn.classList.toggle('ok', saved >= need);
+    warn.textContent = saved >= need ? `✓ JUMP FUND READY · ${Math.round(toJump)} m` : `⚠ JUMP IN ${Math.round(toJump)} m · BANK ₹${need - saved} MORE!`;
+    const kmh = Math.round(game.speed * 3.6);
+    $('speed').textContent = String(kmh);
+    $('speed-arc').setAttribute('stroke-dashoffset', String(188 - Math.min(1, kmh / 160) * 188));
+    $('boost-fill').style.width = `${game.burstT > 0 ? (game.burstT / 2.2) * 100 : game.boostMeter * 100}%`;
+    $('boost-btn').classList.toggle('ready', game.boostMeter >= 1 && game.burstT <= 0);
+    const prog = (game.distance % LEVEL_LEN) / LEVEL_LEN;
+    $('jm-fill').style.height = `${prog * 100}%`;
+    $('jm-kip').style.bottom = `${prog * 100}%`;
+    $('jm-melt').style.bottom = `${Math.max(0, prog - (game.gap * 0.35 + 0.02)) * 100}%`;
+    music.intensity = Math.min(1, (1 - game.gap) * 0.9 + prog * 0.35);
+  } else if (game) {
+    world.update(game, 0, t, dt);
+  } else {
+    // Attract mode: behind the menus, Kip plays the real game on autopilot.
+    if (!attract || attract.over) {
+      world.clear();
+      attract = createGame(seed + 7);
+    }
+    const before = attract.distance;
+    autopilot(attract);
+    step(attract, dt);
+    attract.events.length = 0;
+    world.intro = 1;
+    world.update(attract, attract.distance - before, t, dt);
+  }
+}
+requestAnimationFrame(frame);
+if (demo) start();
+// Testing aid: ?story=6 shows the intro film paused at 6 s.
+if (params.has('story')) {
+  playStory(() => startPanel.classList.remove('hidden'));
+  const v = $<HTMLVideoElement>('story-video');
+  v.muted = true;
+  v.addEventListener('loadeddata', () => {
+    v.currentTime = Number(params.get('story'));
+    v.pause();
+  }, { once: true });
+}
+// Testing aid: ?demo=1&ff=20 fast-forwards the self-playing run by 20 seconds before drawing.
+const ff = Number(params.get('ff')) || 0;
+// Testing aid: ?demo=1&cam=0.2 freezes the run-intro camera at that point of the swing.
+const g0 = game as State | null;
+if (demo && params.has('cam') && g0) {
+  const g: State = g0;
+  countdown = 99;
+  world.intro = Number(params.get('cam'));
+  world.update(g, 0, 1, 1 / 60);
+  requestAnimationFrame(() => world.update(g, 0, 1.05, 1 / 60));
+}
+if (demo && ff && game) {
+  const g: State = game;
+  const before = g.distance;
+  for (let i = 0; i < ff * 60 && !g.over; i++) {
+    autopilot(g);
+    step(g, 1 / 60);
+    if (i < ff * 60 - 30) g.events.length = 0;
+    else handleEvents(g);
+  }
+  if (g.over) finish(g);
+  t = ff;
+  world.update(g, g.distance - before, t, 1 / 60);
+  $('pocket').textContent = String(Math.round(g.pocket));
+  $('banked').textContent = String(Math.round(g.banked));
+}
+Promise.all([loaded, document.fonts?.ready]).then(() =>
+  window.setTimeout(() => {
+    $('loading').classList.add('hidden');
+    // Every visit opens on the story film as soon as the game has loaded, then the landing banner.
+    if (!demo && !params.has('story') && !params.has('nostory')) {
+      startPanel.classList.add('hidden');
+      track('story_play');
+      playStory(() => startPanel.classList.remove('hidden'), true);
+    }
+  }, 350),
+);
+// An illustrated poster (public/poster.jpg), if there is one, replaces the drawn intro.
+const posterImg = new Image();
+posterImg.onload = () => startPanel.classList.add('has-art');
+posterImg.src = 'poster.jpg';

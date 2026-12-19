@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#2a1f3d" />
+    <title>Beat The Melt · Kip Money Quest</title>
+    <meta name="description" content="A free 3D financial-literacy game from Kip: Money Quest. Grab coins, bank them, dodge the money traps and outrun The Melt (inflation)." />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_IN" />
+    <meta property="og:title" content="Beat The Melt · How far can your savings take you?" />
+    <meta property="og:description" content="A free 3D game about money: grab coins, bank them, dodge the traps, save enough to cross every broken bridge and outrun The Melt (inflation)." />
+    <meta property="og:url" content="https://milindroy699.github.io/kip-money-quest-site/play/" />
+    <meta property="og:image" content="https://milindroy699.github.io/kip-money-quest-site/play/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="628" />
+    <meta name="twitter:image" content="https://milindroy699.github.io/kip-money-quest-site/play/og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Inter:wght@500;700;800&family=Kaushan+Script&family=Bungee&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="game" aria-label="Beat The Melt game"></canvas>
+
+    <!-- HUD -->
+    <div id="hud" class="hidden" aria-live="polite">
+      <div class="hud-top">
+        <div class="chip time"><b id="clock">LEVEL 1</b></div>
+        <button id="pause-btn" class="chip pause" aria-label="Pause">❚❚</button>
+      </div>
+      <div class="hud-row">
+        <div class="pill idle"><span class="lbl">Idle</span> <span class="coin-dot"></span> <b id="pocket">0</b></div>
+        <div class="pill banked"><span class="lbl">Banked</span> <span class="coin-dot"></span> <b id="banked">0</b></div>
+      </div>
+      <div class="fund" aria-live="polite">
+        <span class="fund-lbl">🏦 JUMP FUND</span>
+        <span class="fund-bar"><i id="fund-fill"></i></span>
+        <b id="fund-txt">₹0 / ₹220</b>
+      </div>
+      <div id="jump-warn" class="jump-warn hidden"></div>
+      <div id="danger" class="danger hidden">The Melt is eating your idle coins!</div>
+      <div class="journey-map" aria-hidden="true">
+        <span class="stop s3">🏠</span><span class="stop s2">💼</span><span class="stop s1">🪙</span>
+        <div class="track"><i id="jm-fill"></i></div>
+        <img id="jm-kip" src="kip_happy.webp" alt="" />
+        <img id="jm-melt" src="melt_reaching.webp" alt="" />
+      </div>
+      <div class="speedo" aria-hidden="true">
+        <svg viewBox="0 0 100 100"><path d="M15 75 A40 40 0 1 1 85 75" fill="none" stroke="#fff4dc" stroke-width="6" stroke-linecap="round" opacity=".35"/><path id="speed-arc" d="M15 75 A40 40 0 1 1 85 75" fill="none" stroke="#f6c94c" stroke-width="6" stroke-linecap="round" stroke-dasharray="188" stroke-dashoffset="188"/></svg>
+        <b id="speed">0</b><small>KM/H</small>
+      </div>
+      <button id="boost-btn" class="boost-bar" aria-label="Boost">
+        <span class="key">SPACE</span><span class="lbl">BOOST</span><span class="meter"><i id="boost-fill"></i></span>
+      </button>
+      <div class="boosts">
+        <div id="b-magnet" class="boost hidden">🧲 Magnet<i></i></div>
+        <div id="b-shield" class="boost hidden">🛡️ FD Shield<i></i></div>
+        <div id="b-sip" class="boost hidden">🔁 SIP<i></i></div>
+      </div>
+      <div id="toast" class="toast"></div>
+      <div id="spot" class="spot hidden" role="button" aria-live="polite">
+        <span id="spot-badge" class="badge"></span>
+        <b id="spot-title"></b>
+        <span id="spot-line"></span>
+        <strong id="spot-move"></strong>
+        <div class="spot-foot"><small>Swipe to do it, or tap here</small><button id="spot-skip">Skip tips</button></div>
+      </div>
+      <div id="hint" class="hint hidden"></div>
+    </div>
+
+    <!-- Story: why we run -->
+    <section id="story" class="story hidden" aria-live="polite">
+      <video id="story-video" src="intro.mp4" poster="intro_poster.jpg" playsinline preload="auto"></video>
+      <div class="story-shade"></div>
+      <p id="story-cap" class="story-cap"></p>
+      <div class="story-ui"><span class="story-kicker">THE STORY SO FAR</span><span><button id="story-sound" class="hidden">🔊 TAP FOR SOUND</button> <button id="story-skip">SKIP ›</button></span></div>
+    </section>
+    <div id="countdown" class="countdown hidden"></div>
+
+    <!-- Pause -->
+    <section id="pause" class="panel hidden">
+      <div class="card retro">
+        <h2 class="paused">PAUSED</h2>
+        <div class="keys">
+          <span><kbd>← →</kbd> LANES</span><span><kbd>↑</kbd> JUMP</span><span><kbd>SPACE</kbd> BOOST</span><span><kbd>M</kbd> MUTE</span><span><kbd>P</kbd> PAUSE</span>
+        </div>
+        <p class="keys-touch">Phone: swipe ← → for lanes, ↑ to jump, double-tap to boost.</p>
+        <button id="music-toggle" class="tbtn">MUSIC ON</button>
+        <div class="row3">
+          <button id="resume" class="rbtn go">RESUME</button>
+          <button id="restart" class="rbtn">RESTART</button>
+          <button id="menu" class="rbtn">MENU</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Start: a retro poster -->
+    <section id="start" class="poster">
+      <div class="poster-art" aria-hidden="true"></div>
+      <div class="poster-ui">
+        <p class="mode" style="margin:0 0 4px">A FINANCIAL-LITERACY GAME BY KIP: MONEY QUEST</p>
+        <h1 class="logo"><span>Beat</span><span>The Melt</span></h1>
+        <p class="tagline">Inflation is melting your money. Save enough to cross every broken bridge.</p>
+        <button id="play" class="pbtn go">START RUN</button>
+        <button id="board-open" class="pbtn board">🏆 LEADERBOARD</button>
+        <p id="best-line" class="best"></p>
+        <p id="challenge-line" class="challenge hidden"></p>
+        <button id="story-replay" class="story-link">▶ Watch the story</button>
+        <p class="credits">MADE BY <u>MILIND</u> · WITH SUPPORT FROM <u>SHERRY</u> &amp; <u>NILAVA</u></p>
+      </div>
+    </section>
+
+    <!-- Leaderboard -->
+    <section id="board" class="panel hidden">
+      <div class="card">
+        <p class="kicker">GLOBAL LEADERBOARD · TODAY</p>
+        <h2>Top savers</h2>
+        <ol id="board-list" class="board-list"><li class="muted">Loading…</li></ol>
+        <button id="board-close" class="btn primary">Back</button>
+      </div>
+    </section>
+
+    <!-- End -->
+    <section id="end" class="end hidden">
+      <div class="end-left">
+        <p id="end-kicker" class="end-kicker">RUN COMPLETE</p>
+        <div class="end-score"><b id="end-score">0</b><span>PTS</span></div>
+        <p class="end-tags"><span id="end-level">LEVEL 1</span><span id="new-best" class="hidden">⭐ NEW BEST</span></p>
+        <h2 id="end-title">You outran The Melt!</h2>
+        <p id="end-line" class="end-line"></p>
+        <p class="end-tip">💡 <span id="end-tip"></span></p>
+        <div class="end-actions">
+          <button id="again" class="ebtn go">↻ PLAY AGAIN</button>
+          <button id="end-menu" class="ebtn">MENU</button>
+        </div>
+        <div class="end-share">
+          <span>SHARE</span>
+          <a id="sh-x" target="_blank" rel="noopener" aria-label="Share on X">𝕏</a>
+          <a id="sh-wa" target="_blank" rel="noopener" aria-label="Share on WhatsApp">WhatsApp</a>
+          <button id="sh-copy" aria-label="Copy link">Copy link</button>
+        </div>
+      </div>
+      <div class="end-right">
+        <div id="live-board" class="live-board">
+          <div class="lb-head">🏆 LEADERBOARD <span><i></i> LIVE</span></div>
+          <ol id="lb-rows"><li class="gap">Loading…</li></ol>
+          <div id="lb-proj" class="lb-proj"></div>
+          <form id="submit" class="submit">
+            <input id="name" maxlength="16" placeholder="Your name" autocomplete="nickname" />
+            <button>POST</button>
+          </form>
+          <p id="rank" class="rank hidden"></p>
+        </div>
+        <form id="waitlist" class="waitlist">
+          <p><b>Kip: Money Quest</b> is coming to your phone. Join the waitlist:</p>
+          <div class="wl-row">
+            <input id="wl-contact" placeholder="Email or mobile number" autocomplete="email" />
+            <button>JOIN</button>
+          </div>
+          <small id="wl-note">Only used to tell you when Kip launches. <a href="https://milindroy699.github.io/kip-money-quest-site/privacy.html" target="_blank" rel="noopener">Privacy</a></small>
+        </form>
+      </div>
+    </section>
+
+    <div id="loading" class="loading">
+      <div class="load-logo">Beat <span>The Melt</span></div>
+      <div class="load-kip" aria-hidden="true"></div>
+      <div class="load-bar"><i id="load-fill"></i></div>
+      <p id="load-text">Packing Kip's backpack… 0%</p>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
