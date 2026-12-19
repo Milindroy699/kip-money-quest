@@ -35,7 +35,7 @@
           "type": "concept",
           "widget": "inflationShrink",
           "title": "The chai test",
-          "caption": "Drag the years. Watch the price climb and your ₹1,000 shrink.",
+          "caption": "Drag the years. Watch the price climb and count what your ₹100 still buys.",
           "params": {
             "price": 20,
             "item": "chai",

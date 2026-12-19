@@ -2,7 +2,7 @@
 import { FilterMode, MipmapMode, PaintStyle, Skia, TileMode, vec, type SkCanvas, type SkFont, type SkImage, type SkPaint } from '@shopify/react-native-skia';
 
 import { colors } from '../../ui/theme';
-import { DASH_DROP_CUE_Z, DASH_MEET_CUE_Z, DASH_START_Z, JUMP_TIME, MELT_DANGER_GAP, MELT_MAX_GAP, OVERTAKE_SECONDS, OVERTAKE_SPEED, overtakeZ, SLIDE_TIME, TF_INFO, tfStageAt, VIEW_DISTANCE, type Entity, type RunState } from './engine';
+import { DASH_DROP_CUE_Z, DASH_MEET_CUE_Z, DASH_START_Z, JUMP_TIME, MELT_DANGER_GAP, MELT_MAX_GAP, OVERTAKE_SECONDS, OVERTAKE_SPEED, overtakeZ, SLIDE_TIME, SPOTS, TF_INFO, tfStageAt, VIEW_DISTANCE, type Entity, type RunState } from './engine';
 
 const paints = new Map<string, SkPaint>();
 function fill(color: string, alpha = 1): SkPaint {
@@ -143,6 +143,20 @@ function dimLayer(): SkPaint {
     dim.setAlphaf(0.4);
   }
   return dim;
+}
+
+/** Walkthrough: a pulsing glow ring round the thing being explained (green = good, red = bad). */
+function drawSpotHalo(canvas: SkCanvas, v: View3D, e: Entity, t: number, good: boolean) {
+  const u = v.unit * sOf(e.z);
+  const x = laneX(v, e.lane, e.z);
+  const gy = groundY(v, e.z);
+  const pulse = 0.75 + 0.25 * Math.sin(t * 6);
+  const c = good ? '#22C55E' : '#EF4444';
+  const w = (e.kind === 'investGate' ? 1.5 : 0.95) * u * pulse;
+  canvas.drawOval(Skia.XYWHRect(x - w / 2, gy - 0.16 * w, w, 0.32 * w), fill(c, 0.35));
+  canvas.drawOval(Skia.XYWHRect(x - w / 2, gy - 0.16 * w, w, 0.32 * w), stroke(c, Math.max(2, 0.05 * u), 0.95));
+  const h = (e.kind === 'investGate' ? 1.9 : e.kind === 'coin' ? 0.65 : 1.35) * u;
+  canvas.drawCircle(x, gy - h / 2, 0.62 * h * pulse, stroke(c, Math.max(3, 0.06 * u), 0.85));
 }
 
 function drawEntity(canvas: SkCanvas, v: View3D, e: Entity, t: number, font: SkFont, sprites: Sprites, guide: GateGuide = null) {
@@ -669,6 +683,7 @@ export function drawFrame(canvas: SkCanvas, v: View3D, s: RunState, t: number, f
   for (const e of sorted) {
     if (e.z < 0.3 || e.done) continue;
     dashBefore(e.z);
+    if (s.spotlight?.id === e.id) drawSpotHalo(canvas, v, e, t, SPOTS[s.spotlight.spot].good);
     drawEntity(canvas, v, e, s.time, font, sprites, guideOf(e));
   }
   dashBefore(0);

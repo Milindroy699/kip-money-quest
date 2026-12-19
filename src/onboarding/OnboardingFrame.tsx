@@ -6,7 +6,10 @@ import { Backdrop } from '../ui/Backdrop';
 import { ProgressBar } from '../ui/components';
 import { space } from '../ui/theme';
 
-/** Shared frame: 6-step progress bar, scrollable body, pinned footer. */
+/** Onboarding is three steps: you, the first run, our dream. */
+export const ONBOARDING_STEPS = 3;
+
+/** Shared frame: progress bar, scrollable body, pinned footer. */
 export function OnboardingFrame({ step, children, footer, scroll = true }: { step: number; children: ReactNode; footer: ReactNode; scroll?: boolean }) {
   const insets = useSafeAreaInsets();
   const Body = scroll ? ScrollView : View;
@@ -14,7 +17,7 @@ export function OnboardingFrame({ step, children, footer, scroll = true }: { ste
     <Backdrop art="onboarding" scrim="soft">
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={{ paddingTop: insets.top + space(1), paddingHorizontal: space(2.5) }}>
-        <ProgressBar value={step / 6} />
+        <ProgressBar value={step / ONBOARDING_STEPS} />
       </View>
       <Body style={{ flex: 1 }} contentContainerStyle={scroll ? { padding: space(2.5), gap: space(2) } : undefined} keyboardShouldPersistTaps="handled">
         {children}

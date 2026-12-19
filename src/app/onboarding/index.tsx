@@ -1,4 +1,4 @@
-/** Onboarding 1/6 — Hi, I'm Kip. Name + age (13 and up; 16+ is the Builder track, adults included). */
+/** Onboarding 1/3 — Hi, I'm Kip, your protégé, and you're my Coach. Name + age (13 and up; 16+ is the Builder track, adults included). */
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
@@ -9,6 +9,7 @@ import { OnboardingFrame } from '@/onboarding/OnboardingFrame';
 import { bandForAge, defaultTargetAge, MAX_AGE } from '@/content/ages';
 import { useGame, type AgeBand } from '@/state/game';
 import { Button } from '@/ui/components';
+import { TapHint } from '@/ui/TapHint';
 import { colors, radius, space, type } from '@/ui/theme';
 
 export default function Welcome() {
@@ -30,24 +31,26 @@ export default function Welcome() {
           <Text style={[type.tiny, { textAlign: 'center', alignSelf: 'center', color: colors.inkSoft, backgroundColor: 'rgba(255,255,255,0.92)', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 5, overflow: 'hidden' }]}>
             🔒 Stays on this phone. No account needed to play.
           </Text>
-          <Button
-            testID="welcome-continue"
-            title="Let's go"
-            disabled={!name.trim() || age === null}
-            onPress={() => {
-              setProfile({ name: name.trim(), age, ageBand: band, targetAge: defaultTargetAge(age ?? 15, profile.targetAge) });
-              router.push('/onboarding/dream');
-            }}
-          />
+          <TapHint show={!!name.trim() && age !== null}>
+            <Button
+              testID="welcome-continue"
+              title="Let's go"
+              disabled={!name.trim() || age === null}
+              onPress={() => {
+                setProfile({ name: name.trim(), age, ageBand: band, targetAge: defaultTargetAge(age ?? 15, profile.targetAge) });
+                router.push('/onboarding/run');
+              }}
+            />
+          </TapHint>
         </>
       }>
       <View style={{ alignItems: 'center', marginTop: space(2) }}>
-        <SpeechBubble text="Hi! I'm Kip. I'll help you make Future You richer and wiser." speaker="Kip" />
+        <SpeechBubble text="Hii! I'm Kip. You're my money coach: train me, and we both get smarter with money." speaker="Kip" />
         <View style={{ marginTop: space(1) }}>
-          <KipWave size={170} />
+          <KipWave size={130} />
         </View>
       </View>
-      <Text style={type.h2}>What should I call you?</Text>
+      <Text style={type.h2}>What should I call you, Coach?</Text>
       <TextInput
         testID="name-input"
         value={name}

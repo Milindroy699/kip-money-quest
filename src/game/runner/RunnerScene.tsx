@@ -7,7 +7,7 @@ import { Canvas, createPicture, matchFont, Picture, Skia, useImage } from '@shop
 import * as Haptics from 'expo-haptics';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, AppState, PanResponder, Platform, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
-import { useSharedValue } from 'react-native-reanimated';
+import Animated, { useSharedValue } from 'react-native-reanimated';
 
 import { playSfx, startMusic, stopMusic } from '../../audio/sound';
 import { BACKGROUNDS, KIP, MELT, PROPS } from '../../art';
@@ -17,7 +17,8 @@ import { Character } from '../../mascot/Character';
 import { Coin } from '../../ui/components';
 import { colors, radius, type } from '../../ui/theme';
 import { AskCard, LANE_GLYPH, LANE_NAME } from './AskCard';
-import { answerAsk, applyInput, type Ask, autopilot, createRun, type GateHelp, KIP_TIPS, KIP_TIPS_RISK, type GateQuestion, type Lane, type Loadout, MELT_DANGER_GAP, resumeAsk, step, summarise, TF_INFO, TF_STAGE_TIPS, TF_STAGES, type RunMode, type RunResult, type RunState, type TfStage } from './engine';
+import { MeltRevealFace, useMeltReveal, useRoadFace } from './MeltReveal';
+import { answerAsk, applyInput, type Ask, autopilot, createRun, endWalkthrough, releaseSpotlight, SPOTS, type SpotKind, type GateHelp, KIP_TIPS, KIP_TIPS_RISK, type GateQuestion, type Lane, type Loadout, MELT_DANGER_GAP, resumeAsk, step, summarise, TF_INFO, TF_STAGE_TIPS, TF_STAGES, type RunMode, type RunResult, type RunState, type TfStage } from './engine';
 import { drawFrame, makeView, type Sprites } from './render';
 import { tauntFor } from './taunts';
 import { useSkiaImages } from './useSkiaImages';
@@ -47,13 +48,21 @@ interface Hud {
   snowball: number;
   /** Time Tracks: the current stage. */
   stage: TfStage;
+  /** Walkthrough: what the run is paused on. */
+  spot: SpotKind | null;
 }
+
+/** Walkthrough: the run carries on by itself after a spotlight this long (or on a tap / swipe). */
+const SPOT_MS = 3400;
 
 export function RunnerScene({
   mode,
   durationSec,
   seed,
   tutorial,
+  intro = false,
+  walkthrough = false,
+  coachName = '',
   autopilot: autoplay = false,
   showButtons = false,
   questions,
@@ -66,6 +75,12 @@ export function RunnerScene({
   durationSec: number;
   seed: number;
   tutorial?: boolean;
+  /** Opens on the camera turning round to The Melt chasing Kip (first run). */
+  intro?: boolean;
+  /** Pauses on the first of each kind of thing on the road to say what it is (first run; skippable). */
+  walkthrough?: boolean;
+  /** What Kip calls the player ("Coach …"). */
+  coachName?: string;
   /** Kip plays himself (accessible fallback so lessons are never blocked; pays no coins). */
   autopilot?: boolean;
   /** On-screen ◀ ▲ ▼ ▶ buttons (also turned on automatically when a screen reader is running). */
@@ -86,13 +101,17 @@ export function RunnerScene({
   }, []);
   const buttons = !autoplay && (showButtons || screenReader);
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const [hud, setHud] = useState<Hud>({ ask: null, slow: false, holdings: { safe: 0, balanced: 0, wild: 0 }, question: null, pocket: 0, banked: 0, progress: 0, danger: false, snowball: 0, stage: 'scalp' });
+  const [hud, setHud] = useState<Hud>({ ask: null, slow: false, holdings: { safe: 0, balanced: 0, wild: 0 }, question: null, pocket: 0, banked: 0, progress: 0, danger: false, snowball: 0, stage: 'scalp', spot: null });
   const [tip, setTip] = useState<string | null>(null);
   const [flash, setFlash] = useState<{ text: string; color: string } | null>(null);
   const [taunt, setTaunt] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(3);
+  // The opening camera turn (if any) plays before the 3-2-1.
+  const [ready, setReady] = useState(!intro);
+  const reveal = useMeltReveal(intro, () => setReady(true));
+  const roadFace = useRoadFace(reveal.turn, reveal.reduce);
   const picture = useSharedValue(createPicture(() => {}, { width: 1, height: 1 }));
-  const [run] = useState<RunState>(() => createRun({ mode, durationSec, seed, tutorial, questions, loadout, dashTier, gateHelp: autoplay ? 'off' : gateHelp }));
+  const [run] = useState<RunState>(() => createRun({ mode, durationSec, seed, tutorial, walkthrough: walkthrough && !autoplay, questions, loadout, dashTier, gateHelp: autoplay ? 'off' : gateHelp }));
   const font = useMemo(() => matchFont({ fontFamily: Platform.select({ ios: 'Helvetica Neue', default: 'sans-serif' }), fontSize: 34, fontWeight: 'bold' }), []);
   const runFrames = useSkiaImages(KIP_RUN_FRAMES);
   const meltChase = useSkiaImages(ANIMS.meltChase.frames);
@@ -125,6 +144,7 @@ export function RunnerScene({
 
   // 3-2-1 countdown
   useEffect(() => {
+    if (!ready) return;
     if (countdown <= 0) {
       startedRef.current = true;
       startMusic();
@@ -132,7 +152,15 @@ export function RunnerScene({
     }
     const id = setTimeout(() => setCountdown((c) => c - 1), 600);
     return () => clearTimeout(id);
-  }, [countdown]);
+  }, [countdown, ready]);
+
+  // Walkthrough: a spotlight carries on by itself after a moment, if a tap or swipe didn't already.
+  const spot = hud.spot;
+  useEffect(() => {
+    if (!spot) return;
+    const id = setTimeout(() => releaseSpotlight(run), SPOT_MS);
+    return () => clearTimeout(id);
+  }, [spot, run]);
 
   // Guided question answered: carry on by itself after a moment, if Go or a swipe didn't already.
   const answered = hud.ask?.phase === 'answered';
@@ -159,7 +187,7 @@ export function RunnerScene({
     let finished = false;
 
     // While a guided question is on the card, Kip and Dash keep quiet.
-    const asking = () => run.ask?.phase === 'asking' || run.ask?.phase === 'answered';
+    const asking = () => run.ask?.phase === 'asking' || run.ask?.phase === 'answered' || !!run.spotlight;
     const showTip = (text: string) => {
       if (asking()) return;
       setTip(text);
@@ -212,6 +240,15 @@ export function RunnerScene({
           showTip(tipText);
         }
         switch (e.kind) {
+          case 'spotlight':
+            clearTimeout(tipTimer);
+            clearTimeout(tauntTimer);
+            setTip(null);
+            setTaunt(null);
+            playSfx(run.spotlight && SPOTS[run.spotlight.spot].good ? 'correct' : 'hit', 0.35);
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            setHud((h) => ({ ...h, spot: run.spotlight?.spot ?? null }));
+            break;
           case 'ask':
             // The run eases to a stop for a guided question: clear the chatter so the card has the stage.
             clearTimeout(tipTimer);
@@ -326,7 +363,7 @@ export function RunnerScene({
         }
       }
 
-      if (tutorial && started && nextTutorialTip < TUTORIAL_TIPS.length && s.time >= TUTORIAL_TIPS[nextTutorialTip][0]) {
+      if (tutorial && !s.config.walkthrough && started && nextTutorialTip < TUTORIAL_TIPS.length && s.time >= TUTORIAL_TIPS[nextTutorialTip][0]) {
         showTip(TUTORIAL_TIPS[nextTutorialTip][1]);
         nextTutorialTip++;
       }
@@ -340,7 +377,7 @@ export function RunnerScene({
           ask: s.ask ? { phase: s.ask.phase, picked: s.ask.picked, correctLane: s.ask.correctLane } : null,
           slow: s.timeScale < 0.95 && !s.ask,
           holdings: { safe: Math.round(s.holdings.safe), balanced: Math.round(s.holdings.balanced), wild: Math.round(s.holdings.wild) },
-          question: s.question, pocket: Math.round(s.pocket), banked: Math.round(s.banked), progress: s.time / s.config.durationSec, danger: s.meltGap < MELT_DANGER_GAP && s.pocket > 0.5, snowball: s.snowball, stage: s.tf.stage });
+          question: s.question, pocket: Math.round(s.pocket), banked: Math.round(s.banked), progress: s.time / s.config.durationSec, danger: s.meltGap < MELT_DANGER_GAP && s.pocket > 0.5, snowball: s.snowball, stage: s.tf.stage, spot: s.spotlight?.spot ?? null });
       }
 
       if (s.over && !finished) {
@@ -370,6 +407,8 @@ export function RunnerScene({
       if (gesture.consumed || Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
       // Guided question: answer on the card first; once answered, a swipe also means "go".
       if (run.ask?.phase === 'asking') return;
+      // Walkthrough: the swipe it just taught both carries on and does the move.
+      if (run.spotlight) releaseSpotlight(run);
       if (run.ask?.phase === 'answered') resumeAsk(run);
       gesture.consumed = true;
       if (Math.abs(dx) > Math.abs(dy)) applyInput(run, dx > 0 ? 'right' : 'left');
@@ -394,9 +433,11 @@ export function RunnerScene({
       {...responder.panHandlers}
       accessibilityLabel={autoplay ? 'Kip Run. Kip is playing by himself.' : 'Kip Run game. Swipe left or right to change lanes, up to jump, down to slide, or use the buttons at the bottom.'}>
       {size.w > 0 ? (
-        <Canvas style={StyleSheet.absoluteFill}>
-          <Picture picture={picture} />
-        </Canvas>
+        <Animated.View style={[StyleSheet.absoluteFill, roadFace]}>
+          <Canvas style={StyleSheet.absoluteFill}>
+            <Picture picture={picture} />
+          </Canvas>
+        </Animated.View>
       ) : null}
 
       {/* HUD */}
@@ -548,7 +589,23 @@ export function RunnerScene({
         </View>
       ) : null}
 
-      {countdown > 0 ? (
+      {hud.spot ? (
+        <SpotCard
+          spot={hud.spot}
+          onGo={() => {
+            releaseSpotlight(run);
+            setHud((h) => ({ ...h, spot: null }));
+          }}
+          onSkip={() => {
+            endWalkthrough(run);
+            setHud((h) => ({ ...h, spot: null }));
+          }}
+        />
+      ) : null}
+
+      {reveal.active ? <MeltRevealFace turn={reveal.turn} reduce={reveal.reduce} onSkip={reveal.skip} name={coachName} /> : null}
+
+      {countdown > 0 && ready ? (
         <View style={styles.countdown} pointerEvents="none">
           <Text style={[type.hero, { fontSize: 72, color: colors.ink }]}>{countdown}</Text>
         </View>
@@ -557,7 +614,37 @@ export function RunnerScene({
   );
 }
 
+/** Walkthrough card: what the spotlit thing is, good or bad, and the move for it. */
+function SpotCard({ spot, onGo, onSkip }: { spot: SpotKind; onGo: () => void; onSkip: () => void }) {
+  const info = SPOTS[spot];
+  const tone = info.good ? { bg: '#DCFCE7', edge: '#22C55E', ink: '#15803D' } : { bg: '#FEE2E2', edge: '#EF4444', ink: '#B91C1C' };
+  return (
+    // Just the card takes taps: a swipe anywhere else on the road carries on and does the move.
+    <Pressable
+      style={[styles.spotCard, { backgroundColor: tone.bg, borderColor: tone.edge }]}
+      onPress={onGo}
+      accessibilityRole="button"
+      accessibilityLabel={`${info.good ? 'Good' : 'Bad'}: ${info.title}. ${info.line} ${info.move}. Tap to carry on.`}
+      accessibilityLiveRegion="polite">
+      <View style={[styles.spotBadge, { backgroundColor: tone.edge }]}>
+        <Text style={[type.tiny, { color: '#fff', fontWeight: '900', letterSpacing: 1 }]}>{info.good ? '✓ GOOD' : '✗ BAD'}</Text>
+      </View>
+      <Text style={[type.h2, { color: tone.ink }]}>{info.title}</Text>
+      <Text style={[type.body, { color: colors.ink }]}>{info.line}</Text>
+      <Text style={[type.bodyBold, { color: tone.ink }]}>👉 {info.move}</Text>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+        <Text style={[type.tiny, { color: colors.inkSoft }]}>Swipe to do it, or tap here</Text>
+        <Pressable testID="walkthrough-skip" onPress={onSkip} hitSlop={10} accessibilityRole="button" accessibilityLabel="Skip the tips">
+          <Text style={[type.small, { color: colors.inkSoft, fontWeight: '800', textDecorationLine: 'underline' }]}>Skip tips</Text>
+        </Pressable>
+      </View>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  spotCard: { position: 'absolute', left: 16, right: 16, bottom: '14%', borderRadius: radius.lg, borderWidth: 3, padding: 14, gap: 4 },
+  spotBadge: { alignSelf: 'flex-start', borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3 },
   hudTop: { position: 'absolute', top: 12, left: 16, right: 16 },
   pill: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 2 },
   tip: {

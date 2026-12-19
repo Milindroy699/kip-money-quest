@@ -6,7 +6,6 @@ import { Animated, Pressable, Text, View } from 'react-native';
 import { getCard } from '../content';
 import type { StepT } from '../content/schema';
 import { customersFor, STARS, type Fit } from './bazaar';
-import { Character } from '../mascot/Character';
 import {
   ASSETS,
   createRng,
@@ -27,7 +26,7 @@ import {
   type MarketShape,
 } from '../sim';
 import { Card, HypotheticalLabel } from '../ui/components';
-import { LineChart, type ChartSeries } from '../ui/LineChart';
+import { LineChart } from '../ui/LineChart';
 import { Segmented, Slider } from '../ui/Slider';
 import { colors, formatINR, radius, space, type } from '../ui/theme';
 import { AllocationWidget, FortDefenseWidget, HedgeWidget, RebalanceRushWidget, RebalanceWidget } from './widgets/world5';
@@ -35,6 +34,7 @@ import { ArbitrageWidget, FarmerHedgeWidget, IntentWidget, LeverageWidget } from
 import { TimeframeWidget, TradeCostsWidget } from './widgets/world7';
 import { CandlesWidget, PayoffWidget, RatioCalcWidget, RatioDetectiveWidget } from './widgets/world8';
 import { PaycheckWidget, RetirementWidget, StartupsWidget } from './widgets/world9';
+import { GrowthJars, ShrinkingBasket, type Jar } from './widgets/visual';
 
 type ConceptStep = Extract<StepT, { type: 'concept' }>;
 
@@ -211,11 +211,11 @@ function InflationWidget({ params, onDone }: { params: Record<string, unknown>; 
   const inflation = num(params.inflation, DEFAULT_INFLATION);
   const maxYears = num(params.maxYears, 40);
   const item = str(params.item, 'chai');
+  // A small note, so you can count what it buys (₹100 = five ₹20 chais).
+  const budget = num(params.budget, price * 5);
   const [years, setYears] = useState(0);
   const fired = useRef(false);
   const future = inflatePrice(price, inflation, years);
-  const buys = realValue(1000, inflation, years);
-  const bagScale = Math.sqrt(buys / 1000);
 
   useEffect(() => {
     if (!fired.current && years >= Math.min(20, maxYears * 0.5)) {
@@ -226,25 +226,7 @@ function InflationWidget({ params, onDone }: { params: Record<string, unknown>; 
 
   return (
     <View style={{ gap: space(2) }}>
-      <Card style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <View style={{ alignItems: 'center', flex: 1 }}>
-          <Text style={{ fontSize: 44 }}>☕</Text>
-          <Text style={type.small}>{item} price</Text>
-          <Text style={[type.title, { color: colors.melt }]}>₹{Math.round(future)}</Text>
-          <Text style={type.tiny}>today ₹{price}</Text>
-        </View>
-        <View style={{ alignItems: 'center', flex: 1 }}>
-          <View style={{ height: 64, justifyContent: 'center' }}>
-            <Text style={{ fontSize: 52 * bagScale + 8 }}>💰</Text>
-          </View>
-          <Text style={type.small}>₹1,000 buys</Text>
-          <Text style={[type.title, { color: colors.ink }]}>₹{Math.round(buys)}</Text>
-          <Text style={type.tiny}>of today’s stuff</Text>
-        </View>
-        <View style={{ position: 'absolute', right: -10, bottom: -10, opacity: Math.min(years / maxYears + 0.2, 0.9) }} pointerEvents="none">
-          <Character name="melt" size={56 + years * 1.2} animate={false} />
-        </View>
-      </Card>
+      <ShrinkingBasket price={price} futurePrice={future} years={years} item={item} budget={budget} />
       <Slider testID="concept-slider" min={0} max={maxYears} value={years} onChange={setYears} label={`Years from now: ${years}`} color={colors.melt} />
       <HypotheticalLabel extra={`Assumes ${Math.round(inflation * 100)}% inflation every year.`} />
     </View>
@@ -300,7 +282,7 @@ function RealReturnWidget({ params, onDone }: { params: Record<string, unknown>;
         <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
           {bar(amount, colors.inkMuted, 'You put in today')}
           {bar(nominal, colors.kip, `Balance in ${years} yrs`)}
-          {bar(real, colors.melt, "What it buys in today's money")}
+          {bar(real, colors.melt, 'What it can really buy')}
         </View>
         <View style={{ marginTop: space(2), padding: space(1.5), borderRadius: radius.md, backgroundColor: ahead ? colors.kipLight : colors.meltLight }}>
           <Text style={type.bodyBold}>
@@ -323,13 +305,11 @@ function CompoundWidget({ params, onDone }: { params: Record<string, unknown>; o
   const rate = num(params.rate, 0.12);
   const monthly = num(params.monthly, 500);
   const amount = num(params.amount, 10000);
-  const inflation = num(params.inflation, DEFAULT_INFLATION);
   const everyYears = num(params.everyYears, 4);
   const isAge = mode === 'startEarly';
   const xMin = isAge ? 15 : 0;
   const xMax = isAge ? 60 : num(params.maxYears, mode === 'kipVsDash' ? 40 : 30);
   const [x, setX] = useState(isAge ? 20 : mode === 'simpleVsCompound' ? 1 : 3);
-  const [todaysMoney, setTodaysMoney] = useState(false);
   const fired = useRef(false);
 
   useEffect(() => {
@@ -339,69 +319,50 @@ function CompoundWidget({ params, onDone }: { params: Record<string, unknown>; o
     }
   }, [x, xMin, xMax, onDone]);
 
-  const series: ChartSeries[] = useMemo(() => {
-    const years = Array.from({ length: xMax - xMin + 1 }, (_, i) => i);
-    const deflate = (v: number, y: number) => (todaysMoney ? v / Math.pow(1 + inflation, y) : v);
-    switch (mode) {
-      case 'simpleVsCompound':
-        return [
-          { id: 'compound', label: 'Compound interest', color: colors.kip, points: years.map((y) => ({ x: y, y: futureValue(amount, rate, y) })) },
-          { id: 'simple', label: 'Simple interest', color: colors.dash, points: years.map((y) => ({ x: y, y: simpleInterestValue(amount, rate, y) })) },
-        ];
-      case 'startEarly':
-        return [
-          { id: 'early', label: 'Start at 15', color: colors.kip, points: years.map((i) => ({ x: i, y: sipFutureValue(monthly, rate, i) })) },
-          { id: 'late', label: 'Start at 25', color: colors.dash, points: years.map((i) => ({ x: i, y: i < 10 ? 0 : sipFutureValue(monthly, rate, i - 10) })) },
-        ];
-      case 'withdrawals':
-        return [
-          { id: 'steady', label: 'Kip: steady SIP', color: colors.kip, points: sipSeries(monthly, rate, xMax).map((p) => ({ x: p.year, y: p.value })) },
-          { id: 'inout', label: `Dash: cashes out every ${everyYears} yrs`, color: colors.dash, points: interruptedSipSeries(monthly, rate, xMax, everyYears).map((p) => ({ x: p.year, y: p.value })) },
-        ];
-      default: {
-        const kip = years.map((y) => ({ x: y, y: deflate(sipFutureValue(monthly, rate, y), y) }));
-        const dash = years.map((y) => ({ x: y, y: deflate(monthly * 12 * y, y) }));
-        const dashReal = years.map((y) => ({ x: y, y: (monthly * 12 * y) / Math.pow(1 + inflation, y) }));
-        return [
-          { id: 'kip', label: 'Kip: monthly SIP', color: colors.kip, points: kip },
-          {
-            id: 'dash',
-            label: todaysMoney ? "Dash: cash (today's money)" : 'Dash: cash in a drawer',
-            color: colors.dash,
-            points: dash,
-            ...(todaysMoney ? {} : { bandTo: dashReal, bandColor: colors.melt }),
-          },
-        ];
-      }
-    }
-  }, [mode, xMax, xMin, amount, rate, monthly, inflation, everyYears, todaysMoney]);
+  // The two savers at a given point on the slider: what each has, and how much of it they put in.
+  const jarsAt = useMemo(
+    () =>
+      (at: number): [Jar, Jar] => {
+        const i = at - xMin;
+        switch (mode) {
+          case 'simpleVsCompound':
+            return [
+              { label: 'Compound: interest earns interest', kip: true, value: futureValue(amount, rate, i), putIn: amount },
+              { label: 'Simple: interest on the start only', value: simpleInterestValue(amount, rate, i), putIn: amount },
+            ];
+          case 'startEarly':
+            return [
+              { label: 'Started at 15', kip: true, value: sipFutureValue(monthly, rate, i), putIn: monthly * 12 * i },
+              { label: 'Started at 25', value: i < 10 ? 0 : sipFutureValue(monthly, rate, i - 10), putIn: monthly * 12 * Math.max(i - 10, 0) },
+            ];
+          case 'withdrawals':
+            return [
+              { label: 'Kip: steady SIP', kip: true, value: sipSeries(monthly, rate, xMax)[i]?.value ?? 0, putIn: monthly * 12 * i },
+              { label: `Dash: cashes out every ${everyYears} yrs`, value: interruptedSipSeries(monthly, rate, xMax, everyYears)[i]?.value ?? 0, putIn: monthly * 12 * (i % everyYears) },
+            ];
+          default:
+            return [
+              { label: 'Kip: monthly SIP', kip: true, value: sipFutureValue(monthly, rate, i), putIn: monthly * 12 * i },
+              { label: 'Cash in a drawer', value: monthly * 12 * i, putIn: monthly * 12 * i },
+            ];
+        }
+      },
+    [mode, xMin, xMax, amount, rate, monthly, everyYears],
+  );
+  const jars = jarsAt(x);
+  const end = jarsAt(xMax);
+  const scale = Math.max(end[0].value, end[1].value, 1);
 
   const xi = x - xMin;
   const label = isAge ? `Age: ${x}` : `Years: ${x}`;
   const invested =
-    mode === 'kipVsDash' || mode === 'withdrawals' ? `Each has put in ${formatINR(monthly * 12 * xi)}` : mode === 'startEarly' ? `Put in: ${formatINR(monthly * 12 * xi)} vs ${formatINR(monthly * 12 * Math.max(xi - 10, 0))}` : `Started with ${formatINR(amount)}`;
+    mode === 'kipVsDash' || mode === 'withdrawals' ? `Each has put in ${formatINR(monthly * 12 * xi)}` : mode === 'startEarly' ? `Put in: ${formatINR(monthly * 12 * xi)} vs ${formatINR(monthly * 12 * Math.max(xi - 10, 0))}` : `Both started with ${formatINR(amount)}`;
 
   return (
     <View style={{ gap: space(1.5) }}>
-      {mode === 'kipVsDash' ? (
-        <Segmented
-          options={[
-            { id: 'future', label: 'Future rupees' },
-            { id: 'today', label: "Today's money" },
-          ]}
-          value={todaysMoney ? 'today' : 'future'}
-          onChange={(v) => setTodaysMoney(v === 'today')}
-        />
-      ) : null}
-      <Card style={{ paddingHorizontal: space(1.5) }}>
-        <LineChart series={series} selectedX={xi} xMax={xMax - xMin} formatY={formatINR} formatX={(v) => (isAge ? `${v + xMin}` : `${v}y`)} />
-        {mode === 'kipVsDash' && !todaysMoney ? (
-          <Text style={[type.tiny, { marginTop: 6 }]}>🟪 Purple band = what The Melt (inflation) eats from Dash’s cash.</Text>
-        ) : null}
-      </Card>
+      <GrowthJars jars={jars} scale={scale} note={invested} />
       <Slider testID="concept-slider" min={xMin} max={xMax} value={x} onChange={setX} label={label} />
-      <Text style={[type.small, { textAlign: 'center' }]}>{invested}</Text>
-      <HypotheticalLabel extra={`Hypothetical ${Math.round(rate * 100)}% a year${mode === 'kipVsDash' ? `, ${Math.round(inflation * 100)}% inflation` : ''}.`} />
+      <HypotheticalLabel extra={`Hypothetical ${Math.round(rate * 100)}% a year.`} />
     </View>
   );
 }

@@ -1,4 +1,4 @@
-# End-to-end smoke test: fresh install → onboarding → first lesson → free Kip Run.
+# End-to-end smoke test: fresh install → onboarding (name, first run, dream) → first lesson → free Kip Run.
 # Run with the app's dev server going (npx expo start) and the iOS simulator booted:
 #   ~/.maestro/maestro/bin/maestro test .maestro/smoke.yaml
 appId: com.finlit.kipmoneyquest
@@ -11,7 +11,7 @@ appId: com.finlit.kipmoneyquest
       id: "kip-intro"
     timeout: 60000
 - extendedWaitUntil:
-    visible: "What should I call you?"
+    visible: "What should I call you, Coach?"
     timeout: 60000
 
 # 1. Name and age
@@ -24,52 +24,31 @@ appId: com.finlit.kipmoneyquest
 - tapOn:
     id: "welcome-continue"
 
-# 2. Dream goal (price is prefilled)
-- tapOn: ".*New laptop.*"
-- assertVisible: "Roughly what does it cost today?"
+# 2. First run: the camera turns to meet The Melt, then the walkthrough (each tip carries on by
+#    itself after a few seconds; the first one is skipped to test Skip), then the run ends.
+- extendedWaitUntil:
+    visible: "That’s The Melt: inflation."
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "walkthrough-skip"
+    timeout: 30000
+- assertVisible: "✓ GOOD"
 - tapOn:
-    id: "dream-continue"
-
-# 3. Personal magic moment: drag the years
-- assertVisible: ".*New laptop by 25.*"
-- scrollUntilVisible:
-    element:
-      id: "concept-slider"
-    direction: DOWN
-- swipe:
-    from:
-      id: "concept-slider"
-    direction: RIGHT
-    duration: 800
-- tapOn:
-    id: "magic-continue"
-
-# 4. First run: step through "How Kip Run works" (7 cards), then let Kip play (accessible path)
-- repeat:
-    times: 7
-    commands:
-      - tapOn:
-          id: "run-guide-next"
-- tapOn:
-    id: "watch-kip"
+    id: "walkthrough-skip"
 - extendedWaitUntil:
     visible: "Kip.s debrief"
     timeout: 90000
 - scrollUntilVisible:
-    element: "Collect my first cards"
+    element: "Next: pick our dream ▶"
     direction: DOWN
-- tapOn: "Collect my first cards"
+- tapOn: "Next: pick our dream ▶"
 
-# 5. First cards, then commit
+# 3. Our dream: one tap, then Home
 - tapOn:
-    id: "collect-cards"
+    id: "goal-laptop"
 - tapOn:
-    id: "start-sip"
-- runFlow:
-    when:
-      visible: "Allow"
-    commands:
-      - tapOn: "Allow"
+    id: "dream-continue"
 - extendedWaitUntil:
     visible:
       id: "home-continue"

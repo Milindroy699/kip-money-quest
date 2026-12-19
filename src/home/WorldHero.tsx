@@ -13,6 +13,7 @@ import { skinFor } from '../campus/skins';
 import { getWorldOfLesson, type Track } from '../content';
 import type { LessonT } from '../content/schema';
 import { Button } from '../ui/components';
+import { TapHint } from '../ui/TapHint';
 import { colors, radius, shadow, space, type } from '../ui/theme';
 import { TownMap } from './TownMap';
 
@@ -61,7 +62,10 @@ export function WorldHero({ lesson, lessons, track }: { lesson: LessonT; lessons
         </View>
         <View style={{ flexDirection: 'row', gap: space(1) }}>
           <View style={{ flex: 2 }}>
-            <Button testID="home-continue" title={done || index > 0 ? 'Continue ▶' : 'Start ▶'} onPress={open} />
+            {/* A brand-new player's first tap is shown, not told. */}
+            <TapHint show={Object.keys(lessons).length === 0}>
+              <Button testID="home-continue" title={done || index > 0 ? 'Continue ▶' : 'Start ▶'} onPress={open} />
+            </TapHint>
           </View>
           {inTown ? null : (
             <View style={{ flex: 1 }}>

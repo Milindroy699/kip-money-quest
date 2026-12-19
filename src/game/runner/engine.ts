@@ -134,7 +134,8 @@ export type RunEventKind =
   | 'ask'
   | 'askRight'
   | 'askWrong'
-  | 'slowmo';
+  | 'slowmo'
+  | 'spotlight';
 
 /** What Dash is overtaking Kip for: a slip that costs you, or a line of coins left on the road. */
 export type OvertakeReason = 'missedCoins' | 'impulse' | 'hotTip' | 'fee' | 'cashOut' | 'gateMissed' | 'answerWrong' | 'emergencyShort';
@@ -152,8 +153,10 @@ export interface RunConfig {
   mode: RunMode;
   durationSec: number;
   seed: number;
-  /** Easier spawns and longer gaps for the onboarding tutorial. */
+  /** Easier spawns and longer gaps for the onboarding tutorial (and no Dash: one villain to meet). */
   tutorial?: boolean;
+  /** First-run walkthrough: the run pauses on the first of each kind of thing on the road (see SPOTS). */
+  walkthrough?: boolean;
   /** Questions to ask through Answer Gates, in order (none = no Answer Gates). */
   questions?: GateQuestion[];
   loadout?: Loadout;
@@ -200,6 +203,10 @@ export interface RunState {
   timeScale: number;
   /** The guided question on its way or being asked (gateHelp 'guide'). */
   ask: Ask | null;
+  /** Walkthrough: the thing on the road the run is paused on, with what it means (see SPOTS). */
+  spotlight: { id: number; spot: SpotKind } | null;
+  /** Walkthrough: kinds already explained. */
+  spotsSeen: SpotKind[];
   /** Final-score multiplier from the loadout (rolled once per run). */
   loadoutMultiplier: number;
   entities: Entity[];
@@ -354,7 +361,8 @@ export const MISS_STREAK = 4;
 export const OVERTAKE_SPEED = 16;
 
 export function triggerOvertake(s: RunState, reason: OvertakeReason): void {
-  if (s.over || s.time < 2) return;
+  // The first-run tutorial keeps to one character to meet (Kip) and one villain (The Melt).
+  if (s.over || s.time < 2 || s.config.tutorial) return;
   if (s.overtake || s.time - s.lastOvertakeAt < OVERTAKE_COOLDOWN) return;
   // He passes in the lane beside Kip: the middle from an edge, alternating sides from the middle.
   const lane: Lane = s.lane !== 0 ? 0 : s.overtakes % 2 === 0 ? 1 : -1;
@@ -415,6 +423,8 @@ export function createRun(config: RunConfig): RunState {
     answersWrong: 0,
     timeScale: 1,
     ask: null,
+    spotlight: null,
+    spotsSeen: [],
     loadoutMultiplier: rollMultiplier(config),
     entities: [],
     nextSpawnZ: 18,
@@ -553,7 +563,7 @@ function spawnRow(s: RunState) {
     const kind = kinds[Math.floor(rng() * kinds.length)];
     const lane = laneOf(rng);
     spawn(s, kind, lane, z);
-    if (kind === 'hotTip' && s.distance + z >= s.nextDashAt) {
+    if (kind === 'hotTip' && !s.config.tutorial && s.distance + z >= s.nextDashAt) {
       // Dash sprints past and drops this one (no extra RNG, so track layouts don't change).
       // Each run's first cameo is a tier gentler, as a warm-up.
       const tier = Math.min(Math.max(s.config.dashTier ?? 0, 0), DASH_TIERS.length - 1);
@@ -834,6 +844,7 @@ export function step(s: RunState, dt: number): void {
   if (s.over) return;
   const real = Math.min(dt, 0.05);
   updateAsk(s);
+  updateSpotlight(s);
   const target = targetTimeScale(s);
   s.timeScale += (target - s.timeScale) * Math.min(1, real * TIME_EASE);
   if (Math.abs(target - s.timeScale) < 0.02) s.timeScale = target;
@@ -961,6 +972,49 @@ export function step(s: RunState, dt: number): void {
   if (s.outcome === 'caught' && s.config.mode === 'timeframe') s.tf.results[s.tf.stage].net = s.banked - s.tf.stageStartBanked;
 }
 
+/**
+ * First-run walkthrough: what each thing on the road means, good or bad. The run eases to a stop
+ * on the first one of each kind, once it's close enough to see clearly.
+ */
+export type SpotKind = 'coin' | 'investGate' | 'billboard' | 'toll' | 'hotTip';
+export const SPOTS: Record<SpotKind, { good: boolean; title: string; line: string; move: string }> = {
+  coin: { good: true, title: 'Coins', line: 'Your money. Grab them!', move: 'Swipe ← → to grab' },
+  investGate: { good: true, title: 'INVEST gate', line: 'Bank your coins here so they grow, safe from The Melt.', move: 'Steer into it' },
+  billboard: { good: false, title: 'SALE sign', line: 'Impulse buys waste your coins.', move: 'Swipe ↓ to slide under' },
+  toll: { good: false, title: 'Fee booth', line: 'Fees nibble your money.', move: 'Swipe ↑ to jump over' },
+  hotTip: { good: false, title: 'Hot tip', line: '"Get rich quick!" tips are traps.', move: 'Swipe ← → to dodge' },
+};
+/** How close (road units) a new kind of thing gets before the walkthrough stops on it. */
+export const SPOT_Z = 11;
+const SPOT_OF: Partial<Record<EntityKind, SpotKind>> = { coin: 'coin', investGate: 'investGate', billboard: 'billboard', toll: 'toll', hotTip: 'hotTip' };
+
+function updateSpotlight(s: RunState) {
+  if (!s.config.walkthrough || s.spotlight || s.ask) return;
+  let best: Entity | null = null;
+  for (const e of s.entities) {
+    if (e.done || e.z > SPOT_Z || e.z < 4) continue;
+    const spot = SPOT_OF[e.kind];
+    if (!spot || s.spotsSeen.includes(spot)) continue;
+    if (!best || e.z < best.z) best = e;
+  }
+  if (!best) return;
+  const spot = SPOT_OF[best.kind]!;
+  s.spotsSeen.push(spot);
+  s.spotlight = { id: best.id, spot };
+  s.events.push({ kind: 'spotlight' });
+}
+
+/** Walkthrough: carry on after a spotlight (a tap, a swipe, or after a moment). */
+export function releaseSpotlight(s: RunState): void {
+  s.spotlight = null;
+}
+
+/** Walkthrough: Skip. No more stops this run. */
+export function endWalkthrough(s: RunState): void {
+  s.spotlight = null;
+  s.config.walkthrough = false;
+}
+
 /** Guided gates: pause for the question once its gates are close enough to read. */
 function updateAsk(s: RunState) {
   const a = s.ask;
@@ -974,6 +1028,7 @@ function updateAsk(s: RunState) {
 
 /** How fast time should run right now (see GateHelp). */
 function targetTimeScale(s: RunState): number {
+  if (s.spotlight) return 0;
   if (s.ask && (s.ask.phase === 'asking' || s.ask.phase === 'answered')) return 0;
   if (s.ask?.phase === 'go') return GUIDED_GO_SCALE;
   if (s.config.gateHelp === 'slowmo' && s.question) {
