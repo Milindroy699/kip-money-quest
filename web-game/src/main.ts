@@ -132,7 +132,7 @@ const CAPTIONS: [number, string][] = [
   [12.2, 'One small tortoise decided to fight back.'],
   [15.4, 'Your mission: save enough to cross every broken bridge.'],
 ];
-function playStory(then: () => void, autoplay = false) {
+function playStory(then: () => void, _autoplay = false) {
   const video = $<HTMLVideoElement>('story-video');
   const cap = $('story-cap');
   storyEl.classList.remove('hidden');
@@ -165,18 +165,27 @@ function playStory(then: () => void, autoplay = false) {
   video.onended = done;
   video.onerror = done;
   video.currentTime = 0;
-  // Before any tap, browsers only allow muted playback: offer a sound button.
-  video.muted = autoplay || muted;
+  // Sound is on by default. Browsers may block sound before the first tap: then play muted,
+  // and turn the sound on at the very first tap, click or key press anywhere.
   const soundBtn = $('story-sound');
-  soundBtn.classList.toggle('hidden', !video.muted || muted);
-  soundBtn.onclick = (e) => {
-    e.stopPropagation();
+  const unmute = () => {
+    if (muted) return;
     video.muted = false;
     soundBtn.classList.add('hidden');
+    for (const ev of ['pointerdown', 'keydown', 'touchstart'] as const) window.removeEventListener(ev, unmute, true);
   };
+  soundBtn.onclick = (e) => {
+    e.stopPropagation();
+    unmute();
+  };
+  video.muted = muted;
+  soundBtn.classList.add('hidden');
   video.play().catch(() => {
-    // Autoplay with sound blocked: try muted, else skip straight to the run.
     video.muted = true;
+    if (!muted) {
+      soundBtn.classList.remove('hidden');
+      for (const ev of ['pointerdown', 'keydown', 'touchstart'] as const) window.addEventListener(ev, unmute, { capture: true });
+    }
     video.play().catch(done);
   });
   $('story-skip').onclick = (e) => {
