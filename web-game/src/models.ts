@@ -8,7 +8,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 export const MODEL_HEIGHT = {
-  taxi: 1.65, car: 1.6, auto: 2.3, bus: 3.6, bike: 1.3, rider: 2.0, delivery_bike: 1.4, dog: 0.95,
+  taxi: 1.65, car: 1.6, auto: 2.3, bus: 3.6, bike: 1.3, rider: 2.0, dog: 0.95,
   lamp: 5.6, signal: 4.6, planter: 1.3, planters: 1.0, chai_cart: 2.7, kiosk: 3.4, bus_stop: 3.2,
   tree_flower: 6.5, tree_palm: 8.5, tree_street: 7.5, tree_compact: 5.8, bank: 17,
 } as const;
@@ -20,13 +20,13 @@ let ready = false;
 /** Starts loading every model (counts toward the loader bar). */
 export async function loadModels(): Promise<void> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const man: Record<string, { yaw: number }> = await fetch('models/manifest.json').then((r) => r.json()).catch(() => ({}));
+  const man: Record<string, { yaw: number }> = await fetch(`models/manifest.json?v=${__BUILD__}`).then((r) => r.json()).catch(() => ({}));
   await Promise.all(
     (Object.keys(MODEL_HEIGHT) as ModelName[]).map(
       (n) =>
         new Promise<void>((resolve) =>
           loader.load(
-            `models/${n}.glb`,
+            `models/${n}.glb?v=${__BUILD__}`,
             (g) => {
               // Normalise: base on the ground, centred, scaled to its real height.
               const box = new THREE.Box3().setFromObject(g.scene);

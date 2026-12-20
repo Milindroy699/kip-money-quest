@@ -49,8 +49,8 @@ export const SPOT_Z = 13;
 
 export const LANE_W = 2.4;
 /** Traffic models by variant; the small ones can be jumped, buses and autos can't. */
-export const VEHICLES = ['taxi', 'car', 'auto', 'rider', 'bike', 'delivery_bike', 'taxi', 'bus'] as const;
-export const JUMPABLE = new Set<string>(['taxi', 'car', 'rider', 'bike', 'delivery_bike']);
+export const VEHICLES = ['taxi', 'car', 'auto', 'rider', 'bike', 'car', 'taxi', 'bus'] as const;
+export const JUMPABLE = new Set<string>(['taxi', 'car', 'rider', 'bike']);
 export const DURATION = 60;
 /** Metres of road per level; each level ends at a broken flyover (the Emergency Fund Jump). */
 export const LEVEL_LEN = 440;

@@ -443,7 +443,7 @@ export class World {
     }
 
     // Kip (running, from behind) and The Melt (chasing).
-    this.kip = new SheetSprite('kip_run_sheet.webp', 6, 3, 18, 22, 1.75, 268 / 360);
+    this.kip = new SheetSprite(`kip_run_sheet.webp?v=${__BUILD__}`, 6, 3, 18, 22, 1.75, 268 / 360);
     s.add(this.kip.sprite);
     const front = new THREE.TextureLoader().load('kip_front.webp');
     front.colorSpace = THREE.SRGBColorSpace;
@@ -459,7 +459,7 @@ export class World {
     this.kipShadow.rotation.x = -Math.PI / 2;
     this.kipShadow.position.y = 0.02;
     s.add(this.kipShadow);
-    this.melt = new SheetSprite('melt_chase_sheet.webp', 6, 4, 24, 12, 2.6, 1.595);
+    this.melt = new SheetSprite(`melt_chase_sheet.webp?v=${__BUILD__}`, 6, 4, 24, 12, 2.6, 1.595);
     this.melt.sprite.material.opacity = 0.95;
     s.add(this.melt.sprite);
 
@@ -555,7 +555,7 @@ export class World {
       at(d + rand(0, 10), () => {
         // Street life: chai carts, newspaper kiosks, bus stops with a bus, postboxes, parked cars and bikes, dogs.
         const side = Math.random() < 0.5 ? -1 : 1;
-        const kind = pick<ModelName | 'postbox'>(['chai_cart', 'kiosk', 'bus_stop', 'postbox', 'planters', 'car', 'taxi', 'bike', 'delivery_bike', 'dog', 'dog']);
+        const kind = pick<ModelName | 'postbox'>(['chai_cart', 'kiosk', 'bus_stop', 'postbox', 'planters', 'car', 'taxi', 'bike', 'rider', 'dog', 'dog']);
         const turn = side < 0 ? 0.55 : -0.55;
         const g = (kind === 'postbox' ? null : model(kind, turn)) ?? new THREE.Group();
         if (!g.children.length) g.add(standee('postbox', side));
@@ -900,11 +900,17 @@ export class World {
     const r = Math.random();
     if (r < 0.6) {
       // Parked auto-rickshaw, car or scooter (painted 3D models).
-      const g = model(r < 0.3 ? 'auto' : r < 0.45 ? 'car' : 'delivery_bike', side < 0 ? 0.7 : -0.7) ?? new THREE.Group();
+      const g = model(r < 0.3 ? 'auto' : r < 0.45 ? 'car' : 'bike', side < 0 ? 0.7 : -0.7) ?? new THREE.Group();
       g.position.x = side * (ROAD_W / 2 + 3.2);
       return g;
     }
-    const g = r < 0.85 ? this.auto() : this.cow();
+    if (r < 0.85) {
+      const g = new THREE.Group();
+      g.add(standee('auto', side));
+      g.position.x = side * (ROAD_W / 2 + 3.2);
+      return g;
+    }
+    const g = this.cow();
     g.rotation.y = side < 0 ? 0.25 : -0.25;
     g.position.x = side * (ROAD_W / 2 + 3.4);
     return g;
@@ -1109,7 +1115,7 @@ export class World {
           break;
         }
         if (variant % 2 === 0) {
-          g.add(this.auto());
+          g.add(standee('auto', 1));
           break;
         }
         const color = [0x2f6fd6, 0xe23c3c, 0xf5f5f5, 0x22b573][variant % 4];

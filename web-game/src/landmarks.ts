@@ -79,7 +79,6 @@ export const PROP_ART = {
   exchange: { url: 'props/exchange.webp', aspect: 1024 / 921, height: 28 },
   mall: { url: 'props/mall.webp', aspect: 1009 / 740, height: 17 },
   auto: { url: 'props/auto.webp', aspect: 801 / 697, height: 2.6 },
-  bike: { url: 'props/delivery_bike.webp', aspect: 781 / 735, height: 2.1 },
   // Street dressing (soft-clay renders, subject-lifted).
   bus: { url: 'props/bus.webp', aspect: 1305 / 760, height: 3.8 },
   bike2: { url: 'props/bike2.webp', aspect: 990 / 798, height: 1.4 },
@@ -108,7 +107,7 @@ export function standee(kind: PropArt, side: number): THREE.Mesh {
   const a = PROP_ART[kind];
   let tex = texCache.get(a.url);
   if (!tex) {
-    tex = new THREE.TextureLoader().load(a.url);
+    tex = new THREE.TextureLoader().load(`${a.url}?v=${__BUILD__}`);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
     texCache.set(a.url, tex);

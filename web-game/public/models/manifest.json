@@ -34,11 +34,6 @@
   "pitch": 0.2,
   "match": 0.87
  },
- "delivery_bike": {
-  "yaw": 0.698,
-  "pitch": 0,
-  "match": 0.75
- },
  "lamp": {
   "yaw": 5.934,
   "pitch": 0,
