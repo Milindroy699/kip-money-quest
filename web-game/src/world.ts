@@ -11,6 +11,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 import { type Ent, jumpHeight, jumpNeed, LANE_W, SPOTS, type State } from './game';
+import { model, type ModelName } from './models';
 import { buildLandmark, chevrons, DISTRICT_LEN, DISTRICTS, districtGate, sign, standee, type LandmarkKind, type PropArt } from './landmarks';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
@@ -554,15 +555,18 @@ export class World {
       at(d + rand(0, 10), () => {
         // Street life: chai carts, newspaper kiosks, bus stops with a bus, postboxes, parked cars and bikes, dogs.
         const side = Math.random() < 0.5 ? -1 : 1;
-        const g = new THREE.Group();
-        const kind = pick<PropArt>(['chaiCart', 'kiosk', 'busStop', 'postbox', 'planters', 'car', 'taxi', 'bike2', 'rider', 'dog', 'dog']);
-        g.add(standee(kind, side));
-        if (kind === 'busStop') {
-          const bus = standee('bus', side);
-          bus.position.set(-side * 1.2, 0, -5.5);
-          g.add(bus);
+        const kind = pick<ModelName | 'postbox'>(['chai_cart', 'kiosk', 'bus_stop', 'postbox', 'planters', 'car', 'taxi', 'bike', 'delivery_bike', 'dog', 'dog']);
+        const turn = side < 0 ? 0.55 : -0.55;
+        const g = (kind === 'postbox' ? null : model(kind, turn)) ?? new THREE.Group();
+        if (!g.children.length) g.add(standee('postbox', side));
+        if (kind === 'bus_stop') {
+          const bus = model('bus', turn);
+          if (bus) {
+            bus.position.set(-side * 1.4, 0, -6);
+            g.add(bus);
+          }
         }
-        g.position.x = side * (ROAD_W / 2 + (kind === 'dog' ? 1.3 : kind === 'busStop' ? 3.4 : 2.4));
+        g.position.x = side * (ROAD_W / 2 + (kind === 'dog' ? 1.3 : kind === 'bus_stop' ? 3.4 : 2.4));
         return { obj: g, len: 1, side: 0 };
       });
       at(d + 18, () => {
@@ -850,10 +854,10 @@ export class World {
     const r = Math.random();
     // A few real 3D lamps keep the overhead cables running along the street.
     if (r < 0.18) return this.lamp(side);
-    const kind = pick<PropArt>(['treeFlower', 'treeFlower', 'treeStreet', 'treeCompact', 'treePalm', 'lamp', 'signal', 'planter']);
-    const g = new THREE.Group();
-    g.add(standee(kind, side));
-    g.position.x = side * (ROAD_W / 2 + (kind.startsWith('tree') ? 2.4 : 1.4));
+    const name = pick<ModelName>(['tree_flower', 'tree_flower', 'tree_street', 'tree_compact', 'tree_palm', 'lamp', 'signal', 'planter']);
+    const g = model(name, side < 0 ? 0.4 : -0.4) ?? new THREE.Group();
+    if (!g.children.length) g.add(standee(({ tree_flower: 'treeFlower', tree_street: 'treeStreet', tree_compact: 'treeCompact', tree_palm: 'treePalm', lamp: 'lamp', signal: 'signal', planter: 'planter' } as Record<string, PropArt>)[name], side));
+    g.position.x = side * (ROAD_W / 2 + (name.startsWith('tree') ? 2.6 : 1.4));
     return g;
   }
 
@@ -861,10 +865,9 @@ export class World {
   private parked(side: number): THREE.Group {
     const r = Math.random();
     if (r < 0.6) {
-      // Painted auto-rickshaw or delivery bike, parked on the kerb.
-      const g = new THREE.Group();
-      g.add(standee(r < 0.35 ? 'auto' : 'bike', side));
-      g.position.x = side * (ROAD_W / 2 + 3.4);
+      // Parked auto-rickshaw, car or scooter (painted 3D models).
+      const g = model(r < 0.3 ? 'auto' : r < 0.45 ? 'car' : 'delivery_bike', side < 0 ? 0.7 : -0.7) ?? new THREE.Group();
+      g.position.x = side * (ROAD_W / 2 + 3.2);
       return g;
     }
     const g = r < 0.85 ? this.auto() : this.cow();
@@ -1061,6 +1064,12 @@ export class World {
         break;
       }
       case 'scooter': {
+        // Oncoming traffic: painted 3D vehicles driving toward Kip.
+        const v = model((['taxi', 'car', 'auto', 'rider', 'bike', 'delivery_bike', 'taxi', 'auto'] as ModelName[])[variant % 8], 0);
+        if (v) {
+          g.add(v);
+          break;
+        }
         if (variant % 2 === 0) {
           g.add(this.auto());
           break;

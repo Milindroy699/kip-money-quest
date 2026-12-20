@@ -1,0 +1,74 @@
+/**
+ * Real 3D props: shape models painted with their soft-clay renders (projected from the render's
+ * own camera angle, which `models/manifest.json` records), meshopt-compressed. Loaded once,
+ * cloned per use, scaled to a real-world height, and turned to show their best side.
+ */
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+
+export const MODEL_HEIGHT = {
+  taxi: 1.65, car: 1.6, auto: 2.3, bus: 3.6, bike: 1.3, rider: 2.0, delivery_bike: 1.4, dog: 0.95,
+  lamp: 5.6, signal: 4.6, planter: 1.3, planters: 1.0, chai_cart: 2.7, kiosk: 3.4, bus_stop: 3.2,
+  tree_flower: 6.5, tree_palm: 8.5, tree_street: 7.5, tree_compact: 5.8, bank: 17,
+} as const;
+export type ModelName = keyof typeof MODEL_HEIGHT;
+
+const loaded = new Map<ModelName, { scene: THREE.Object3D; yaw: number }>();
+let ready = false;
+
+/** Starts loading every model (counts toward the loader bar). */
+export async function loadModels(): Promise<void> {
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const man: Record<string, { yaw: number }> = await fetch('models/manifest.json').then((r) => r.json()).catch(() => ({}));
+  await Promise.all(
+    (Object.keys(MODEL_HEIGHT) as ModelName[]).map(
+      (n) =>
+        new Promise<void>((resolve) =>
+          loader.load(
+            `models/${n}.glb`,
+            (g) => {
+              // Normalise: base on the ground, centred, scaled to its real height.
+              const box = new THREE.Box3().setFromObject(g.scene);
+              const size = box.getSize(new THREE.Vector3());
+              const k = MODEL_HEIGHT[n] / size.y;
+              g.scene.scale.setScalar(k);
+              const c = box.getCenter(new THREE.Vector3());
+              g.scene.position.set(-c.x * k, -box.min.y * k, -c.z * k);
+              const wrap = new THREE.Group();
+              wrap.add(g.scene);
+              wrap.traverse((o) => {
+                const m = o as THREE.Mesh;
+                if (m.isMesh) {
+                  m.castShadow = true;
+                  m.receiveShadow = true;
+                }
+              });
+              loaded.set(n, { scene: wrap, yaw: man[n]?.yaw ?? 0 });
+              resolve();
+            },
+            undefined,
+            () => resolve(),
+          ),
+        ),
+    ),
+  );
+  ready = true;
+}
+
+export const modelsReady = () => ready;
+export const hasModel = (n: ModelName) => loaded.has(n);
+
+/**
+ * A copy of a model. `turn` adds to the render's best angle: 0 shows the side it was painted from
+ * to a camera looking down the road; ±0.55 angles it toward the road from the kerb.
+ */
+export function model(n: ModelName, turn = 0): THREE.Group | null {
+  const m = loaded.get(n);
+  if (!m) return null;
+  const g = new THREE.Group();
+  const inner = m.scene.clone(true);
+  inner.rotation.y = m.yaw + turn;
+  g.add(inner);
+  return g;
+}

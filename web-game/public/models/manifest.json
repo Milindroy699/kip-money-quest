@@ -1,0 +1,122 @@
+{
+ "taxi": {
+  "yaw": 5.76,
+  "pitch": 0,
+  "match": 0.86
+ },
+ "dog": {
+  "yaw": 6.109,
+  "pitch": 0,
+  "match": 0.81
+ },
+ "auto": {
+  "yaw": 5.585,
+  "pitch": 0,
+  "match": 0.9
+ },
+ "car": {
+  "yaw": 3.665,
+  "pitch": 0,
+  "match": 0.92
+ },
+ "bus": {
+  "yaw": 5.061,
+  "pitch": 0.4,
+  "match": 0.88
+ },
+ "bike": {
+  "yaw": 0.698,
+  "pitch": 0,
+  "match": 0.76
+ },
+ "rider": {
+  "yaw": 0.698,
+  "pitch": 0.2,
+  "match": 0.87
+ },
+ "delivery_bike": {
+  "yaw": 0.698,
+  "pitch": 0,
+  "match": 0.75
+ },
+ "lamp": {
+  "yaw": 5.934,
+  "pitch": 0,
+  "match": 0.9
+ },
+ "signal": {
+  "yaw": 0.698,
+  "pitch": 0,
+  "match": 0.92
+ },
+ "planter": {
+  "yaw": 0.349,
+  "pitch": 0.2,
+  "match": 0.86
+ },
+ "planters": {
+  "yaw": 0.175,
+  "pitch": 0,
+  "match": 0.88
+ },
+ "postbox": {
+  "yaw": 0,
+  "pitch": 0.6,
+  "match": 0.33
+ },
+ "chai_cart": {
+  "yaw": 0.349,
+  "pitch": 0,
+  "match": 0.86
+ },
+ "kiosk": {
+  "yaw": 0.175,
+  "pitch": 0,
+  "match": 0.96
+ },
+ "bus_stop": {
+  "yaw": 3.491,
+  "pitch": 0.2,
+  "match": 0.5
+ },
+ "tree_flower": {
+  "yaw": 5.411,
+  "pitch": 0,
+  "match": 0.87
+ },
+ "tree_palm": {
+  "yaw": 5.236,
+  "pitch": 0,
+  "match": 0.7
+ },
+ "tree_street": {
+  "yaw": 0.175,
+  "pitch": 0,
+  "match": 0.78
+ },
+ "tree_compact": {
+  "yaw": 0.175,
+  "pitch": 0.2,
+  "match": 0.91
+ },
+ "bank": {
+  "yaw": 3.665,
+  "pitch": 0.2,
+  "match": 0.82
+ },
+ "casino": {
+  "yaw": 0.524,
+  "pitch": 0,
+  "match": 0.5
+ },
+ "exchange": {
+  "yaw": 0.873,
+  "pitch": 0,
+  "match": 0.37
+ },
+ "mall": {
+  "yaw": 0.873,
+  "pitch": 0,
+  "match": 0.56
+ }
+}

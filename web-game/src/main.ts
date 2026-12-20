@@ -4,6 +4,7 @@ import * as THREE from 'three';
 
 import { cleanContact, cleanName, joinWaitlist, leaderboardOn, sendReflection, submitScore, topScores } from './leaderboard';
 import { initAnalytics, track } from './analytics';
+import { loadModels } from './models';
 import { Music } from './music';
 import { DISTRICTS } from './landmarks';
 import { World } from './world';
@@ -39,6 +40,8 @@ const loaded = new Promise<void>((resolve) => {
   window.setTimeout(resolve, 6000);
 });
 initAnalytics();
+// The 3D props load first (they count toward the loader bar), then the world is built with them.
+await loadModels();
 const world = new World(canvas);
 
 // ---- Track: today's, or a friend's challenge -------------------------------------------
@@ -892,6 +895,7 @@ Promise.all([loaded, document.fonts?.ready]).then(() =>
   window.setTimeout(() => {
     $('loading').classList.add('hidden');
     // Every visit opens on the story film as soon as the game has loaded, then the landing banner.
+    if (!startPanel.classList.contains('hidden') && (demo || params.has('nostory'))) startPosterVideo();
     if (!demo && !params.has('story') && !params.has('nostory')) {
       startPanel.classList.add('hidden');
       track('story_play');
@@ -903,3 +907,17 @@ Promise.all([loaded, document.fonts?.ready]).then(() =>
 const posterImg = new Image();
 posterImg.onload = () => startPanel.classList.add('has-art');
 posterImg.src = 'poster.jpg';
+/** Once the landing shows, the trailer loops silently behind it (only then, so it doesn't slow the intro film). */
+function startPosterVideo() {
+  const v = $<HTMLVideoElement>('poster-video');
+  if (v.dataset.on) return void v.play().catch(() => {});
+  v.dataset.on = '1';
+  v.src = portrait() ? 'trailer_bg_m.mp4' : 'trailer_bg.mp4';
+  v.addEventListener('playing', () => startPanel.classList.add('playing'), { once: true });
+  v.play().catch(() => {});
+}
+new MutationObserver(() => {
+  const v = $<HTMLVideoElement>('poster-video');
+  if (startPanel.classList.contains('hidden')) v.pause();
+  else startPosterVideo();
+}).observe(startPanel, { attributes: true, attributeFilter: ['class'] });

@@ -7,6 +7,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
+import { model } from './models';
+
 export type LandmarkKind = 'casino' | 'lottery' | 'mall' | 'bank' | 'atm' | 'loans' | 'exchange' | 'etf' | 'gold' | 'sipTower' | 'crypto' | 'busStop' | 'cafe';
 
 export const DISTRICTS = [
@@ -163,7 +165,7 @@ export function buildLandmark(kind: LandmarkKind, side: number): { group: THREE.
       break;
     }
     case 'bank': {
-      put(standee('bank', side), -face * 3, 0, 0);
+      put(model('bank', side < 0 ? 0.5 : -0.5) ?? standee('bank', side), -face * 3, 0, 0);
       put(facing(sign('BANK', '#154b53', '#fff4dc', 6, 1.5, { sub: 'SAFE · INSURED · INTEREST' })), face * 4, 18.2, 0);
       length = 20;
       break;

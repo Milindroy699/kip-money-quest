@@ -15,7 +15,7 @@ export interface Ent {
   /** Distance ahead of Kip along the road (metres); negative once passed. */
   z: number;
   done: boolean;
-  /** Scooters ride forward too, a little slower than you. */
+  /** Traffic drives toward you (negative = oncoming).*/
   speed?: number;
   /** A visual variant (colour etc.). */
   variant: number;
@@ -197,7 +197,7 @@ export function jumpHeight(s: State): number {
 }
 
 const add = (s: State, kind: Kind, lane: Lane, z: number, extra: Partial<Ent> = {}) => {
-  s.ents.push({ id: s.nextId++, kind, lane, z, done: false, variant: Math.floor(s.rng() * 4), ...extra });
+  s.ents.push({ id: s.nextId++, kind, lane, z, done: false, variant: Math.floor(s.rng() * 8), ...extra });
 };
 
 /** Lays out the next row of the road at s.nextRowAt (distance ahead of the start). */
@@ -242,12 +242,12 @@ function spawnRow(s: State) {
   // Obstacles: one or two lanes blocked, never all three.
   const kinds: Kind[] = ['sale', 'fee', 'scooter'];
   const k1 = kinds[Math.floor(r() * 3)];
-  add(s, k1, lane, at, k1 === 'scooter' ? { speed: 5 + r() * 3 } : {});
+  add(s, k1, lane, at, k1 === 'scooter' ? { speed: -(3 + r() * 3) } : {});
   if (r() < 0.35 + progress * 0.35) {
     const other = ([-1, 0, 1] as Lane[]).filter((l) => l !== lane);
     const l2 = other[Math.floor(r() * 2)];
     const k2 = kinds[Math.floor(r() * 3)];
-    add(s, k2, l2, at + (r() < 0.5 ? 0 : 5), k2 === 'scooter' ? { speed: 5 + r() * 3 } : {});
+    add(s, k2, l2, at + (r() < 0.5 ? 0 : 5), k2 === 'scooter' ? { speed: -(3 + r() * 3) } : {});
     // A coin or two in the free lane as a reward for reading the road.
     const free = ([-1, 0, 1] as Lane[]).find((l) => l !== lane && l !== l2)!;
     add(s, 'coin', free, at);
