@@ -1325,9 +1325,13 @@ export class World {
         prepare(o);
         this.scene.add(o);
       }
-      o.position.set(e.lane * LANE_W, 0, -e.z);
-      // Traffic Kip has jumped or passed fades out before it can fill the camera.
-      if (e.kind === 'scooter') o.visible = -e.z < 2.5;
+      if (e.kind === 'scooter') {
+        // Traffic glides between lanes; once well behind Kip it hides before it can fill the camera.
+        const x = e.lane * LANE_W;
+        o.position.set(o.userData.placed ? o.position.x + (x - o.position.x) * Math.min(1, dt * 4) : x, 0, -e.z);
+        o.userData.placed = true;
+        o.visible = e.z > -3.5;
+      } else o.position.set(e.lane * LANE_W, 0, -e.z);
       if (e.kind === 'coin') {
         const spin = o.getObjectByName('spin')!;
         spin.rotation.z = t * 4 + e.id;

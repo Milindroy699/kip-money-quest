@@ -259,7 +259,7 @@ function start() {
   } catch {
     /* ignore */
   }
-  game = createGame(seed, firstTime && !demo);
+  game = createGame(seed, firstTime && (!demo || params.has('walk')));
   runT = 0;
   hintStep = 0;
   startPanel.classList.add('hidden');
@@ -443,6 +443,15 @@ const LESSONS: Record<string, { good: boolean; title: string; chain: string[]; l
   fee: { good: false, title: 'Fees add up', chain: ['🧾 Small fee', '🔁 Every year', '📉 Big bite'], line: 'A 2% fee looks tiny but takes a big share over a lifetime.' },
   sip: { good: true, title: 'SIP: invest on autopilot', chain: ['🔁 Monthly SIP', '🏦 Auto-banks', '📈 Compounds'], line: 'A little invested every month, without thinking, beats timing the market.' },
 };
+// ?tips=1 replays the walkthrough and the money lessons from scratch.
+if (params.has('tips')) {
+  try {
+    localStorage.removeItem('btm-walkthrough');
+    localStorage.removeItem('btm_lessons');
+  } catch {
+    /* private mode */
+  }
+}
 const seenLessons = new Set<string>(JSON.parse(localStorage.getItem('btm_lessons') ?? '[]') as string[]);
 let lessonT = 0;
 const LESSON_LEN = 2.4;

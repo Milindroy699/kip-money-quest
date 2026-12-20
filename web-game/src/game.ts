@@ -343,10 +343,16 @@ export function step(s: State, dtRaw: number) {
     e.z -= move - (e.speed ?? 0) * dt;
     // Traffic never drives into the thing ahead of it in its lane (a gate, a stall, a fee bar, a
     // booster or another vehicle): it holds 7 m back, so good and bad things never overlap.
-    if (e.speed) {
-      for (const o of s.ents) {
-        if (o === e || o.done || o.lane !== e.lane || o.kind === 'coin') continue;
-        if (o.z > e.z && o.z - e.z < 7) e.z = o.z - 7;
+    // Blocked? Pull into a free neighbouring lane; if there's none, ease off behind it.
+    if (e.speed && e.z > 8) {
+      const blocking = (lane: number, from: number, to: number) => s.ents.some((o) => o !== e && !o.done && o.lane === lane && o.kind !== 'coin' && o.z > e.z + from && o.z < e.z + to);
+      if (blocking(e.lane, 0, 9)) {
+        const free = ([e.lane - 1, e.lane + 1] as number[]).filter((l) => l >= -1 && l <= 1 && !blocking(l, -6, 12));
+        if (free.length) e.lane = free[0] as Lane;
+        else {
+          const o = s.ents.find((o) => o !== e && !o.done && o.lane === e.lane && o.kind !== 'coin' && o.z > e.z && o.z < e.z + 9)!;
+          e.z = Math.min(e.z, o.z - 7);
+        }
       }
     }
     if (e.z > 0.7 || e.z < -0.7) continue;
