@@ -251,9 +251,11 @@ function start() {
   track('run_start', { seed });
   world.clear();
   let firstTime = true;
+  if (game && game.spotsSeen.length >= 4) walkthroughDone();
   try {
+    // Marked done only once the player has seen the walkthrough through (or skipped it), so a
+    // reload or an early crash doesn't lose the onboarding.
     firstTime = localStorage.getItem('btm-walkthrough') !== 'done';
-    localStorage.setItem('btm-walkthrough', 'done');
   } catch {
     /* ignore */
   }
@@ -325,12 +327,14 @@ function handleEvents(s: State) {
         play('bank', 0.9);
         world.burst(0x5df2a8, 14);
         toast(e.amount ? `BANKED +₹${e.amount}` : 'NOTHING TO BANK', '#148a55');
+        if (e.amount) lesson('gate');
         navigator.vibrate?.(30);
         break;
       case 'sale':
         play('hit', 0.8);
         world.hurt();
         toast(`IMPULSE BUY −₹${e.amount}`, '#e23c3c');
+        lesson('sale');
         navigator.vibrate?.(80);
         break;
       case 'scooter':
@@ -343,6 +347,7 @@ function handleEvents(s: State) {
         play('wrong', 0.8);
         world.hurt();
         toast(`FEE −₹${e.amount}`, '#e23c3c');
+        lesson('fee');
         navigator.vibrate?.(50);
         break;
       case 'combo':
@@ -369,6 +374,7 @@ function handleEvents(s: State) {
         world.burst(0x9ad7ff, 12);
         const b = e.booster!;
         toast({ magnet: '🧲 COIN MAGNET!', shield: '🛡️ FD SHIELD!', sip: '🔁 SIP AUTO-BANK!' }[b], b === 'magnet' ? '#e23c3c' : b === 'shield' ? '#2f6fd6' : '#0f766e');
+        if (b === 'sip') lesson('sip');
         break;
       }
       case 'blocked':
@@ -381,6 +387,7 @@ function handleEvents(s: State) {
         break;
       case 'spot':
         showSpot(s);
+        if (s.spotsSeen.length >= Object.keys(SPOTS).length) walkthroughDone();
         play('correct', 0.35);
         break;
       case 'caught':
@@ -420,6 +427,75 @@ function hints(t: number) {
   }
 }
 
+// ---- Slow-mo money lessons: the first time a connection shows up, time slows, the camera turns
+// to it and a cause → effect chain builds step by step. Each one plays once per player.
+const LESSONS: Record<string, { good: boolean; title: string; chain: string[]; line: string }> = {
+  bank: { good: true, title: 'Bank → Investing', chain: ['🪙 Pocket money', '🏦 Bank account', '📈 Index fund'], line: 'Your bank account is the doorway: from it you invest, and invested money grows faster than The Melt.' },
+  casino: { good: false, title: 'Hot tip → Casino', chain: ['📱 “100x hot tip!”', '🎰 Gamble it', '🫠 Money melts'], line: 'Hot tips pull you into gambling. The house always wins.' },
+  mall: { good: false, title: 'SALE → Easy loan', chain: ['🛍️ 70% OFF', '💳 Buy on EMI', '💸 Pay back 3x'], line: 'Cheap today on credit means far more tomorrow.' },
+  gate: { good: true, title: 'Investing protects you', chain: ['🪙 Idle coins', '🟩 INVEST gate', '📈 Grows, Melt-proof'], line: 'Idle money melts. Banked money grows every second.' },
+  sale: { good: false, title: 'Impulse buy', chain: ['🛍️ SALE stall', '🪙 Coins spent', '🫠 Melt closer'], line: 'Things you didn’t plan to buy eat your savings.' },
+  fee: { good: false, title: 'Fees add up', chain: ['🧾 Small fee', '🔁 Every year', '📉 Big bite'], line: 'A 2% fee looks tiny but takes a big share over a lifetime.' },
+  sip: { good: true, title: 'SIP: invest on autopilot', chain: ['🔁 Monthly SIP', '🏦 Auto-banks', '📈 Compounds'], line: 'A little invested every month, without thinking, beats timing the market.' },
+};
+const seenLessons = new Set<string>(JSON.parse(localStorage.getItem('btm_lessons') ?? '[]') as string[]);
+let lessonT = 0;
+const LESSON_LEN = 2.8;
+const lessonEl = $('lesson');
+function lesson(key: string, focus: THREE.Object3D | null = null) {
+  if (seenLessons.has(key) || lessonT > 0 || ff || !LESSONS[key]) return;
+  seenLessons.add(key);
+  try {
+    localStorage.setItem('btm_lessons', JSON.stringify([...seenLessons]));
+  } catch {
+    /* private mode */
+  }
+  const l = LESSONS[key];
+  lessonEl.className = `lesson ${l.good ? 'good' : 'bad'}`;
+  $('lesson-title').textContent = l.title;
+  $('lesson-line').textContent = l.line;
+  const chain = $('lesson-chain');
+  chain.replaceChildren();
+  l.chain.forEach((c, i) => {
+    if (i) {
+      const arrow = document.createElement('i');
+      arrow.textContent = '→';
+      arrow.style.animationDelay = `${i * 0.45 - 0.1}s`;
+      chain.append(arrow);
+    }
+    const step = document.createElement('span');
+    step.textContent = c;
+    step.style.animationDelay = `${i * 0.45}s`;
+    chain.append(step);
+  });
+  world.focusObj = focus;
+  lessonT = LESSON_LEN;
+  play(l.good ? 'correct' : 'wrong', 0.6);
+}
+/** Time scale and camera focus while a lesson plays (ease into slow motion, hold, ease out). */
+function lessonTick(realDt: number): number {
+  if (lessonT <= 0) return 1;
+  lessonT -= realDt;
+  const p = 1 - lessonT / LESSON_LEN;
+  const k = Math.min(1, p / 0.12, (1 - p) / 0.18);
+  world.focusK = world.focusObj ? Math.max(0, k) : 0;
+  if (lessonT <= 0) {
+    lessonEl.classList.add('hidden');
+    world.focusK = 0;
+    world.focusObj = null;
+    return 1;
+  }
+  return 1 - 0.85 * Math.max(0, k);
+}
+
+function walkthroughDone() {
+  try {
+    localStorage.setItem('btm-walkthrough', 'done');
+  } catch {
+    /* private mode */
+  }
+}
+
 // ---- Walkthrough card: what's good, what's bad -------------------------------------------
 const spotEl = $('spot');
 let spotTimer = 0;
@@ -447,6 +523,7 @@ $('spot-skip').addEventListener('pointerdown', (e) => {
   e.stopPropagation();
   hideSpot(false);
   if (game) endWalkthrough(game);
+  walkthroughDone();
 });
 
 function boosterHud(s: State) {
@@ -793,7 +870,7 @@ document.addEventListener('visibilitychange', () => {
 
 function frame(now: number) {
   requestAnimationFrame(frame);
-  const dt = Math.min((now - last) / 1000, 0.05);
+  let dt = Math.min((now - last) / 1000, 0.05);
   last = now;
   if (paused || pausedByUser) return;
   t += dt;
@@ -808,6 +885,9 @@ function frame(now: number) {
     world.intro = 1;
     const before = game.distance;
     if (demo) autopilot(game);
+    const slow = lessonTick(dt);
+    dt *= slow;
+    for (const c of world.cues.splice(0)) lesson(c.kind, c.obj);
     step(game, dt);
     runT += dt;
     hints(runT);

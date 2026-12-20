@@ -11,8 +11,8 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 import { type Ent, jumpHeight, jumpNeed, LANE_W, SPOTS, type State, VEHICLES } from './game';
-import { model, type ModelName } from './models';
-import { buildLandmark, chevrons, DISTRICT_LEN, DISTRICTS, districtGate, sign, standee, type LandmarkKind, type PropArt } from './landmarks';
+import { model, vehicle, type ModelName } from './models';
+import { buildLandmark, PAIRS, DISTRICT_LEN, DISTRICTS, districtGate, sign, standee, type LandmarkKind, type PropArt } from './landmarks';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 const SKY_TOP = '#5b3f8c';
@@ -22,6 +22,9 @@ const FOG = 0xf6b48f;
 const MOBILE = typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 const SUN_DIR = new THREE.Vector3(-0.32, 0.1, -1).normalize();
 const ROAD_W = LANE_W * 3 + 1.6;
+/** Metres between a linked pair of places. */
+const PAIR_GAP = 20;
+const TEST_TUNNEL = new URLSearchParams(location.search).has('tunnel');
 const SEG = 10;
 const SIDE_COUNT = 22;
 
@@ -287,15 +290,9 @@ export class World {
     this.roadTex = canvasTexture(512, 512, (g) => {
       g.fillStyle = '#6b6f78';
       g.fillRect(0, 0, 512, 512);
-      for (let i = 0; i < 900; i++) {
-        g.fillStyle = `rgba(${Math.random() < 0.5 ? '120,90,60' : '255,240,210'},${Math.random() * 0.12})`;
-        g.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
-      }
       g.fillStyle = 'rgba(255,255,255,0.92)';
       const lane = 512 / (ROAD_W / LANE_W);
       for (const x of [256 - lane / 2, 256 + lane / 2]) for (let y = 0; y < 512; y += 128) g.fillRect(x - 5, y + 20, 10, 70);
-      g.fillStyle = 'rgba(40,40,48,0.25)';
-      for (let i = 0; i < 30; i++) g.fillRect(Math.random() * 512, Math.random() * 512, 40 + Math.random() * 60, 18 + Math.random() * 30);
     });
     this.roadTex.wrapT = THREE.RepeatWrapping;
     this.roadTex.repeat.set(1, 30);
@@ -309,9 +306,9 @@ export class World {
     this.sideTex = canvasTexture(128, 128, (g) => {
       g.fillStyle = '#c9b3a0';
       g.fillRect(0, 0, 128, 128);
-      g.strokeStyle = '#b29a86';
-      g.lineWidth = 3;
-      for (let i = 0; i <= 128; i += 32) {
+      g.strokeStyle = '#bea793';
+      g.lineWidth = 2;
+      for (let i = 0; i <= 128; i += 64) {
         g.beginPath();
         g.moveTo(0, i);
         g.lineTo(128, i);
@@ -413,7 +410,7 @@ export class World {
         this.props.push(b);
         s.add(b);
       }
-      if (i % 2 === 0) {
+      if (i % 3 === 0) {
         for (const side of [-1, 1]) {
           const p = this.sideProp(side);
           p.position.z = -i * SEG - SEG / 2;
@@ -427,14 +424,14 @@ export class World {
         this.props.push(pillar);
         s.add(pillar);
       }
-      if (i % 3 === 2) {
+      if (i % 6 === 2) {
         const side = Math.random() < 0.5 ? -1 : 1;
         const p = this.parked(side);
         p.position.z = -i * SEG - 3;
         this.props.push(p);
         s.add(p);
       }
-      if (i % 4 === 1) {
+      if (i % 8 === 1) {
         const bunting = this.bunting();
         bunting.position.z = -i * SEG;
         this.overhead.push(bunting);
@@ -543,43 +540,55 @@ export class World {
     const start = li * DISTRICT_LEN;
     const at = (d: number, make: (typeof this.plan)[number]['make']) => this.plan.push({ at: d, make });
     at(start + (li === 0 ? 30 : 22), () => ({ obj: districtGate(di, ROAD_W, li + 1), len: 2, side: 0 }));
+    // Landmarks; a pair's second place stands right after the first, same side, linked by a trail.
+    const lx = (k: LandmarkKind, side: number) => side * (ROAD_W / 2 + 4.2 + (k === 'crypto' || k === 'lottery' || k === 'atm' ? -1.8 : 5));
+    const solo = dist.landmarks.filter((k, j) => !(j > 0 && PAIRS[dist.landmarks[j - 1]]?.to === k)).length;
+    let cursor = start + (li === 0 ? 90 : 50), prevAt = 0, prevSide = 1, slot = 0;
     dist.landmarks.forEach((k, j) => {
-      const side = (j + li) % 2 ? 1 : -1;
-      at(start + 50 + j * ((DISTRICT_LEN - 110) / dist.landmarks.length), () => {
-        const l = buildLandmark(k as LandmarkKind, side);
-        l.group.position.x = side * (ROAD_W / 2 + 4.2 + (k === 'crypto' || k === 'lottery' || k === 'atm' ? -1.8 : 5));
+      const prev = j > 0 ? dist.landmarks[j - 1] : null;
+      const partner = prev && PAIRS[prev]?.to === k;
+      const side = partner ? prevSide : (slot + li) % 2 ? 1 : -1;
+      const d = partner ? prevAt + PAIR_GAP : cursor;
+      if (!partner) {
+        cursor += (DISTRICT_LEN - 110) / solo;
+        slot++;
+      }
+      at(d, () => {
+        const l = buildLandmark(k, side);
+        l.group.position.x = lx(k, side);
         return { obj: l.group, animate: l.animate, len: l.length, side };
       });
+      if (partner && prev) {
+        const good = PAIRS[prev]!.good;
+        at(d - PAIR_GAP / 2, () => {
+          const link = this.pairLink(lx(prev, side), lx(k, side), good);
+          link.obj.userData.cue = prev;
+          return { obj: link.obj, animate: link.animate, len: 1, side: 0 };
+        });
+      }
+      prevAt = d;
+      prevSide = side;
     });
-    for (let d = start + 25; d < start + DISTRICT_LEN - 40; d += 37) {
+    for (let d = start + 25; d < start + DISTRICT_LEN - 40; d += 70) {
+      if (di === 1 && d > start + 115 && d < start + 275) continue; // keep the subway clear
       at(d + rand(0, 10), () => {
-        // Street life: chai carts, newspaper kiosks, bus stops with a bus, postboxes, parked cars and bikes, dogs.
+        // Street life: chai carts, newspaper kiosks, bus stops, postboxes, planters, dogs (no vehicles on the pavement).
         const side = Math.random() < 0.5 ? -1 : 1;
-        const kind = pick<ModelName | 'postbox'>(['chai_cart', 'kiosk', 'bus_stop', 'postbox', 'planters', 'car', 'taxi', 'bike', 'rider', 'dog', 'dog']);
+        const kind = pick<ModelName | 'postbox'>(['chai_cart', 'kiosk', 'bus_stop', 'postbox', 'planters', 'dog', 'dog']);
         const turn = side < 0 ? 0.55 : -0.55;
         const g = (kind === 'postbox' ? null : model(kind, turn)) ?? new THREE.Group();
         if (!g.children.length) g.add(standee('postbox', side));
-        if (kind === 'bus_stop') {
-          const bus = model('bus', turn);
-          if (bus) {
-            bus.position.set(-side * 1.4, 0, -6);
-            g.add(bus);
-          }
-        }
-        g.position.x = side * (ROAD_W / 2 + (kind === 'dog' ? 1.3 : kind === 'bus_stop' ? 3.4 : 2.4));
+        g.position.set(side * (ROAD_W / 2 + (kind === 'dog' ? 1.3 : kind === 'bus_stop' ? 3.4 : 2.4)), 0.25, 0); // stands on the pavement (0.25 high)
         return { obj: g, len: 1, side: 0 };
-      });
-      at(d + 18, () => {
-        const side = Math.random() < 0.5 ? -1 : 1;
-        const c = chevrons();
-        c.position.set(side * (ROAD_W / 2 + 0.6), 0.9, 0);
-        return { obj: c, len: 1, side: 0 };
       });
     }
     if (di === 0) for (let d = start + 80; d < start + 240; d += 7) for (const side of [-1, 1]) at(d, () => ({ obj: this.bazaarStall(side), len: 6, side }));
-    if (di === 1) for (let d = start + 140, k = 0; d < start + 260; d += 8, k++) {
-      const first = k === 0;
-      at(d, () => ({ obj: this.tunnelBay(first), len: 8, side: 2 }));
+    // Test aid: ?tunnel=1 puts the subway at the start of level 1.
+    const tunnelHere = di === 1 || (li === 0 && TEST_TUNNEL);
+    const t0 = li === 0 && TEST_TUNNEL ? start + 60 : start + 140;
+    if (tunnelHere) for (let d = t0, k = 0; d < t0 + 120; d += 8, k++) {
+      const end = k === 0 ? 'in' : d + 8 >= t0 + 120 ? 'out' : null;
+      at(d, () => ({ obj: this.tunnelBay(end), len: 8, side: 2 }));
     }
     this.plan.sort((a, b) => a.at - b.at);
   }
@@ -622,10 +631,45 @@ export class World {
     return g;
   }
 
-  private tunnelTiles?: THREE.CanvasTexture;
+  /** A trail between two linked places: coins flowing along an arc (good) or purple mist (a trap). */
+  private pairLink(x1: number, x2: number, good: boolean): { obj: THREE.Group; animate: (t: number) => void } {
+    const g = new THREE.Group();
+    const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(x1, 6, PAIR_GAP / 2 - 2), new THREE.Vector3((x1 + x2) / 2, 12, 0), new THREE.Vector3(x2, 6, -PAIR_GAP / 2 + 2));
+    const mat = new THREE.MeshStandardMaterial({ color: good ? 0xffd54a : 0x8b5cf6, emissive: good ? 0xb8860b : 0x6d28d9, emissiveIntensity: 0.8, transparent: true, opacity: good ? 1 : 0.75 });
+    const dots: THREE.Mesh[] = [];
+    for (let i = 0; i < 12; i++) {
+      const m = new THREE.Mesh(good ? new THREE.CylinderGeometry(0.35, 0.35, 0.1, 16) : new THREE.SphereGeometry(0.45, 12, 8), mat);
+      if (good) m.rotation.x = Math.PI / 2;
+      m.userData.noShadow = true;
+      dots.push(m);
+      g.add(m);
+    }
+    const animate = (t: number) =>
+      dots.forEach((m, i) => {
+        const f = (i / dots.length + t * 0.25) % 1;
+        m.position.copy(curve.getPoint(f));
+        if (!good) m.scale.setScalar(0.7 + Math.sin(t * 3 + i) * 0.3);
+        else m.rotation.z = t * 4 + i;
+      });
+    animate(0);
+    return { obj: g, animate };
+  }
 
-  /** One 8 m bay of an enclosed city subway: tiled walls, a ceiling with strip lights. */
-  private tunnelBay(portal: boolean): THREE.Group {
+  /** Money-connection cues (a linked pair coming into view), read by main for the slow-mo lesson. */
+  cues: { kind: string; obj: THREE.Object3D }[] = [];
+  /** Slow-mo lesson camera: 0 = normal, 1 = turned toward `focusObj`. */
+  focusK = 0;
+  focusObj: THREE.Object3D | null = null;
+
+  private tunnelTiles?: THREE.CanvasTexture;
+  private hillMats?: { earth: THREE.MeshStandardMaterial; grass: THREE.MeshStandardMaterial; stone: THREE.MeshStandardMaterial };
+
+  /**
+   * One 8 m bay of the city subway: tiled walls and strip lights inside, buried under a grassy
+   * hill outside, so from the street it reads as a road diving into a park hill, not a box.
+   * `end` adds the entrance or exit portal face.
+   */
+  private tunnelBay(end: 'in' | 'out' | null): THREE.Group {
     const g = new THREE.Group();
     this.tunnelTiles ??= canvasTexture(256, 256, (c) => {
       c.fillStyle = '#e8efe9';
@@ -660,13 +704,49 @@ export class World {
       strip.userData.noShadow = true;
       g.add(strip);
     }
-    if (portal) {
-      const arch = new THREE.Mesh(new RoundedBoxGeometry(halfW * 2 + 2.4, 2.2, 1.2, 3, 0.4), new THREE.MeshStandardMaterial({ color: 0x154b53, roughness: 0.9 }));
-      arch.position.set(0, 7.2, 3.6);
-      g.add(arch);
-      const s = sign('🚇 CITY SUBWAY', '#154b53', '#f6c94c', 7, 1.2);
-      s.position.set(0, 7.3, 4.25);
-      g.add(s);
+    // The hill: earth banks either side and a grass cap, wide enough to hide the street behind.
+    this.hillMats ??= { earth: new THREE.MeshStandardMaterial({ color: 0x8fbf63, roughness: 1 }), grass: new THREE.MeshStandardMaterial({ color: 0x7cbf5a, roughness: 1 }), stone: new THREE.MeshStandardMaterial({ color: 0x2e8f9a, roughness: 0.85 }) };
+    const hm = this.hillMats;
+    const BANK = 26;
+    for (const sx of [-1, 1]) {
+      const bank = new THREE.Mesh(new THREE.BoxGeometry(BANK, 7.4, 8.05), hm.earth);
+      bank.position.set(sx * (halfW + 0.3 + BANK / 2), 3.7, 0);
+      g.add(bank);
+    }
+    const cap = new THREE.Mesh(new RoundedBoxGeometry(halfW * 2 + BANK * 2 + 0.6, 1.2, 8.05, 2, 0.4), hm.grass);
+    cap.position.y = 7.4;
+    g.add(cap);
+    // A few round bushes on the hill.
+    for (let i = 0; i < 4; i++) {
+      const b = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(1, 1.8), 1), this.mats.leaf);
+      b.position.set((Math.random() < 0.5 ? -1 : 1) * rand(halfW + 2, halfW + BANK - 2), 8.2, rand(-3, 3));
+      b.scale.y = 0.75;
+      g.add(b);
+    }
+    if (end) {
+      // Portal face: a rounded teal frame set into the hillside, with the sign over the mouth.
+      const z = end === 'in' ? 4.0 : -4.0;
+      const frame = new THREE.Mesh(new RoundedBoxGeometry(halfW * 2 + 3.6, 2.4, 1.4, 3, 0.5), hm.stone);
+      frame.position.set(0, 7.3, z);
+      g.add(frame);
+      for (const sx of [-1, 1]) {
+        const post = new THREE.Mesh(new RoundedBoxGeometry(1.6, 7.6, 1.4, 3, 0.4), hm.stone);
+        post.position.set(sx * (halfW + 0.9), 3.8, z);
+        g.add(post);
+        // Grassy slope down to the street either side of the portal, with a stone retaining base.
+        const face = new THREE.Mesh(new THREE.BoxGeometry(BANK, 9.5, 0.6), hm.earth);
+        face.position.set(sx * (halfW + 1.7 + BANK / 2), 3.6, z + (end === 'in' ? 2.4 : -2.4));
+        face.rotation.x = end === 'in' ? -0.55 : 0.55;
+        g.add(face);
+        const base = new THREE.Mesh(new RoundedBoxGeometry(BANK, 1.2, 1.2, 2, 0.3), hm.stone);
+        base.position.set(sx * (halfW + 1.7 + BANK / 2), 0.6, z + (end === 'in' ? 4.4 : -4.4));
+        g.add(base);
+      }
+      if (end === 'in') {
+        const s = sign('🚇 CITY SUBWAY', '#154b53', '#f6c94c', 7, 1.2);
+        s.position.set(0, 7.3, z + 0.75);
+        g.add(s);
+      }
     }
     return g;
   }
@@ -704,6 +784,19 @@ export class World {
     for (const p of this.placed) {
       p.obj.position.z += move;
       p.animate?.(t);
+      const cue = p.obj.userData.cue as string | undefined;
+      if (cue && p.obj.position.z > -45) {
+        p.obj.userData.cue = undefined;
+        this.cues.push({ kind: cue, obj: p.obj });
+      }
+    }
+    // Inside the subway, nothing from the street (trees, lamps, bunting, parked autos) may poke
+    // through the walls or roof: hide every recycled prop that falls within a tunnel bay.
+    const bays = this.placed.filter((p) => p.side === 2);
+    if (bays.length) {
+      const near = (z: number) => bays.some((b) => Math.abs(z - b.obj.position.z) < b.len / 2 + 4);
+      for (const o of [...this.props, ...this.overhead]) if (o.visible && near(o.position.z)) o.visible = false;
+      for (const p of this.placed) if (p.side !== 2 && p.obj.visible && near(p.obj.position.z)) p.obj.visible = false;
     }
     this.faceCamera();
     for (const p of this.placed.filter((x) => x.obj.position.z > 30)) this.scene.remove(p.obj);
@@ -891,28 +984,18 @@ export class World {
     const name = pick<ModelName>(['tree_flower', 'tree_flower', 'tree_street', 'tree_compact', 'tree_palm', 'lamp', 'signal', 'planter']);
     const g = model(name, side < 0 ? 0.4 : -0.4) ?? new THREE.Group();
     if (!g.children.length) g.add(standee(({ tree_flower: 'treeFlower', tree_street: 'treeStreet', tree_compact: 'treeCompact', tree_palm: 'treePalm', lamp: 'lamp', signal: 'signal', planter: 'planter' } as Record<string, PropArt>)[name], side));
-    g.position.x = side * (ROAD_W / 2 + (name.startsWith('tree') ? 2.6 : 1.4));
+    g.position.set(side * (ROAD_W / 2 + (name.startsWith('tree') ? 2.6 : 1.4)), 0.25, 0);
     return g;
   }
 
   /** A parked auto-rickshaw or a cow, for the pavement. */
   private parked(side: number): THREE.Group {
     const r = Math.random();
-    if (r < 0.6) {
-      // Parked auto-rickshaw, car or scooter (painted 3D models).
-      const g = model(r < 0.3 ? 'auto' : r < 0.45 ? 'car' : 'bike', side < 0 ? 0.7 : -0.7) ?? new THREE.Group();
-      g.position.x = side * (ROAD_W / 2 + 3.2);
-      return g;
-    }
-    if (r < 0.85) {
-      const g = new THREE.Group();
-      g.add(standee('auto', side));
-      g.position.x = side * (ROAD_W / 2 + 3.2);
-      return g;
-    }
+    // No vehicles on the pavement: only the odd cow (vehicles belong on the road).
+    if (r < 0.55) return new THREE.Group();
     const g = this.cow();
     g.rotation.y = side < 0 ? 0.25 : -0.25;
-    g.position.x = side * (ROAD_W / 2 + 3.4);
+    g.position.set(side * (ROAD_W / 2 + 3.4), 0.25, 0);
     return g;
   }
 
@@ -1106,7 +1189,7 @@ export class World {
       case 'scooter': {
         // Traffic: painted 3D vehicles driving the same way, slower than Kip.
         // Seen from behind as you catch them up (the paint is mirrored front-to-back, which reads fine at speed).
-        const v = model(VEHICLES[variant % VEHICLES.length] as ModelName, Math.PI);
+        const v = vehicle(VEHICLES[variant % VEHICLES.length] as ModelName);
         if (v) {
           // The collision point is the back bumper: long vehicles extend ahead of it.
           const len = new THREE.Box3().setFromObject(v).getSize(new THREE.Vector3()).z;
@@ -1178,7 +1261,10 @@ export class World {
     this.updateJourney(move, t);
     for (const o of this.overhead) {
       o.position.z += move;
-      if (o.position.z > 14) o.position.z -= SIDE_COUNT * SEG;
+      if (o.position.z > 14) {
+        o.position.z -= SIDE_COUNT * SEG;
+        o.visible = true;
+      }
     }
 
     this.speedPass.uniforms.uAmount.value = Math.min(0.16, Math.max(0, (s.speed - 18) / 13) * 0.07 + (s.burstT > 0 ? 0.09 : 0));
@@ -1220,6 +1306,8 @@ export class World {
         this.scene.add(o);
       }
       o.position.set(e.lane * LANE_W, 0, -e.z);
+      // Traffic Kip has jumped or passed fades out before it can fill the camera.
+      if (e.kind === 'scooter') o.visible = -e.z < 2.5;
       if (e.kind === 'coin') {
         const spin = o.getObjectByName('spin')!;
         spin.rotation.z = t * 4 + e.id;
@@ -1296,7 +1384,16 @@ export class World {
       this.kip.sprite.visible = true;
       this.melt.sprite.scale.set(2.6 * 1.595, 2.6, 1);
       this.camera.position.set(kx * 0.55 + rand(-sh, sh), 3.3 + rand(-sh, sh), 7.4);
-      this.camera.lookAt(kx * 0.4, 1.3, -10);
+      const look = new THREE.Vector3(kx * 0.4, 1.3, -10);
+      if (this.focusK > 0 && this.focusObj) {
+        // Slow-mo lesson: rise and turn toward the linked places.
+        const k = this.focusK * this.focusK * (3 - 2 * this.focusK);
+        const f = this.focusObj.position;
+        this.camera.position.y += k * 2.5;
+        this.camera.position.x += k * Math.sign(f.x || 1) * 1.5;
+        look.lerp(new THREE.Vector3(f.x * 0.8, 7, f.z), k * 0.85);
+      }
+      this.camera.lookAt(look);
       // Bank into the bends and lane changes; drop lower and closer during a Boost.
       this.camera.rotation.z += BEND.value.x * 70 + (s.lane - s.laneX) * 0.03;
       if (s.burstT > 0) this.camera.position.y -= 0.5;

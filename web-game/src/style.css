@@ -25,7 +25,7 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .coin-dot.big { width: 30px; height: 30px; }
 .danger { margin: 10px auto 0; width: fit-content; background: var(--melt); color: #fff; font-weight: 800; font-size: 14px; padding: 6px 14px; border-radius: 999px; animation: pulse 0.8s infinite alternate; }
 @keyframes pulse { to { transform: scale(1.05); } }
-.toast { position: absolute; left: 0; right: 0; top: 34%; text-align: center; font-family: 'Baloo 2', sans-serif; font-weight: 800; font-size: 34px; opacity: 0; transition: opacity 0.15s, transform 0.25s; text-shadow: 0 2px 0 #fff, 0 0 12px rgba(255, 255, 255, 0.8); }
+.toast { position: absolute; left: 0; right: 0; top: 40%; text-align: center; font-family: 'Baloo 2', sans-serif; font-weight: 800; font-size: 34px; opacity: 0; transition: opacity 0.15s, transform 0.25s; text-shadow: 0 2px 0 #fff, 0 0 12px rgba(255, 255, 255, 0.8); }
 .toast.show { opacity: 1; transform: translateY(-10px); }
 .hint { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 28%); transform: translateX(-50%); background: rgba(255, 255, 255, 0.95); padding: 10px 16px; border-radius: 14px; font-weight: 800; font-size: 15px; white-space: nowrap; border: 2px solid #e7dccb; }
 .mute { pointer-events: auto; position: absolute; right: 14px; bottom: calc(env(safe-area-inset-bottom) + 14px); width: 42px; height: 42px; border-radius: 50%; border: 0; background: rgba(255, 255, 255, 0.85); font-size: 18px; cursor: pointer; }
@@ -243,7 +243,7 @@ kbd { font: 400 12px Bungee, sans-serif; border: 2px solid #154b53; border-radiu
 .fund b { font: 400 13px Bungee, sans-serif; white-space: nowrap; }
 .jump-warn { margin: 8px auto 0; width: fit-content; max-width: 92%; text-align: center; font: 400 15px Bungee, sans-serif; color: #fff4dc; background: #b8452c; border: 3px solid #fff4dc; border-radius: 12px; padding: 6px 12px; animation: pulse .5s infinite alternate; }
 .jump-warn.ok { background: #148a55; animation: none; }
-.big-banner { position: absolute; left: 0; right: 0; top: 24%; text-align: center; font: 400 54px Bungee, sans-serif; color: #f6c94c; text-shadow: 4px 4px 0 #154b53; animation: cpop .5s ease-out; }
+.big-banner { position: absolute; left: 0; right: 0; top: 23%; text-align: center; font: 400 54px Bungee, sans-serif; color: #f6c94c; text-shadow: 4px 4px 0 #154b53; animation: cpop .5s ease-out; }
 .big-banner small { display: block; font-size: 16px; color: #fff4dc; }
 
 .new-best { margin: 2px 0 0; font: 400 14px Bungee, sans-serif; color: #b8452c; }
@@ -340,3 +340,17 @@ kbd { font: 400 12px Bungee, sans-serif; border: 2px solid #154b53; border-radiu
 .poster.playing .poster-video { opacity: 1; }
 .poster.playing .poster-art { background: linear-gradient(90deg, rgba(14,40,46,.9) 0%, rgba(14,40,46,.55) 38%, rgba(14,40,46,0) 62%); }
 @media (max-aspect-ratio: 1/1) { .poster.playing .poster-art { background: linear-gradient(0deg, rgba(14,40,46,1) 0%, rgba(14,40,46,.85) 30%, rgba(14,40,46,0) 55%); } }
+
+/* ---- Slow-mo money lessons: cause → effect chains ------------------------------------- */
+.lesson { position: absolute; left: 14px; right: 14px; top: 22%; max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 16px; border-radius: 20px; border: 3px solid; background: rgba(255, 250, 238, 0.96); box-shadow: 0 12px 34px rgba(0,0,0,.28); text-align: center; animation: lessonIn .35s ease-out; }
+.lesson.good { border-color: #22c55e; }
+.lesson.bad { border-color: #8b5cf6; }
+.lesson b { font: 800 22px 'Baloo 2', sans-serif; color: #154b53; }
+.lesson .chain { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; }
+.lesson .chain span { padding: 6px 10px; border-radius: 12px; background: #fff; font: 800 14px Inter, sans-serif; color: #1f2937; box-shadow: 0 2px 0 rgba(0,0,0,.12); opacity: 0; animation: chainIn .4s ease-out forwards; }
+.lesson.good .chain span:last-child { background: #dcfce7; color: #15803d; }
+.lesson.bad .chain span:last-child { background: #ede9fe; color: #6d28d9; }
+.lesson .chain i { font-style: normal; font-weight: 900; color: #94a3b8; opacity: 0; animation: chainIn .3s ease-out forwards; }
+.lesson > span { font-size: 14px; color: #475569; }
+@keyframes lessonIn { from { transform: translateY(-12px) scale(.96); opacity: 0; } }
+@keyframes chainIn { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }

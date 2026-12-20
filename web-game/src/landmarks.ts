@@ -12,10 +12,19 @@ import { model } from './models';
 export type LandmarkKind = 'casino' | 'lottery' | 'mall' | 'bank' | 'atm' | 'loans' | 'exchange' | 'etf' | 'gold' | 'sipTower' | 'crypto' | 'busStop' | 'cafe';
 
 export const DISTRICTS = [
-  { name: 'POCKET MONEY BAZAAR', emoji: '🪙', color: '#f6c94c', landmarks: ['casino', 'lottery', 'mall', 'cafe', 'busStop', 'lottery'] as LandmarkKind[] },
-  { name: 'FIRST JOB CITY', emoji: '💼', color: '#5fb8c2', landmarks: ['bank', 'atm', 'loans', 'busStop', 'cafe', 'mall'] as LandmarkKind[] },
-  { name: 'INVESTING DISTRICT', emoji: '📈', color: '#22b573', landmarks: ['exchange', 'etf', 'gold', 'sipTower', 'crypto', 'bank'] as LandmarkKind[] },
+  { name: 'POCKET MONEY BAZAAR', emoji: '🪙', color: '#f6c94c', landmarks: ['bank', 'etf', 'cafe', 'casino', 'crypto', 'busStop'] as LandmarkKind[] },
+  { name: 'FIRST JOB CITY', emoji: '💼', color: '#5fb8c2', landmarks: ['mall', 'loans', 'atm', 'busStop', 'cafe', 'lottery'] as LandmarkKind[] },
+  { name: 'INVESTING DISTRICT', emoji: '📈', color: '#22b573', landmarks: ['exchange', 'gold', 'bank', 'etf', 'sipTower', 'casino', 'crypto'] as LandmarkKind[] },
 ];
+/**
+ * Money connections: places that lead to each other stand side by side, joined by a trail
+ * (gold coins for a good path, purple Melt mist for a trap), so the city itself shows cause and effect.
+ */
+export const PAIRS: Partial<Record<LandmarkKind, { to: LandmarkKind; good: boolean }>> = {
+  bank: { to: 'etf', good: true },
+  casino: { to: 'crypto', good: false },
+  mall: { to: 'loans', good: false },
+};
 /** Metres of road per district (a 60 s run covers roughly 1,350 m). */
 export const DISTRICT_LEN = 440;
 
@@ -143,7 +152,7 @@ export function buildLandmark(kind: LandmarkKind, side: number): { group: THREE.
 
   switch (kind) {
     case 'casino': {
-      put(standee('casino', side), -face * 3, 0, 0);
+      put(model('casino', side < 0 ? 0.5 : -0.5) ?? standee('casino', side), -face * 3, 0, 0);
       const s = facing(sign('CASINO', '#1a0b33', '#ff6ad5', 7, 1.8, { glow: '#ff2bd6', sub: 'WIN BIG!* (*you won’t)' }));
       put(s, face * 4, 15.2, 0);
       animate = (t) => (s.visible = Math.floor(t * 4) % 5 !== 0);
@@ -226,34 +235,6 @@ export function buildLandmark(kind: LandmarkKind, side: number): { group: THREE.
     case 'busStop': {
       put(rbox(1.2, 2.6, 5, clay(0x2f6fd6, { transparent: true, opacity: 0.85 })), side * 0.3, 1.3, 0);
       put(rbox(2.2, 0.15, 5.6, clay(0xf6c94c)), 0, 2.7, 0);
-      // Parked city bus.
-      const bus = new THREE.Group();
-      bus.add(at(rbox(2.5, 2.8, 10, clay(0x2f6fd6), 0.35), 0, 1.8, 0));
-      bus.add(at(rbox(2.52, 0.9, 10.02, clay(0xf3f3f3), 0.3), 0, 2.6, 0));
-      const win = canvasTex(512, 64, (c) => {
-        c.fillStyle = '#f3f3f3';
-        c.fillRect(0, 0, 512, 64);
-        c.fillStyle = '#2b3446';
-        for (let x = 8; x < 512; x += 64) c.fillRect(x, 8, 52, 48);
-      });
-      for (const sx of [-1.27, 1.27]) {
-        const p = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 0.85), new THREE.MeshStandardMaterial({ map: win }));
-        p.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
-        p.position.set(sx, 2.6, 0);
-        bus.add(p);
-      }
-      for (const [x, z] of [[-1.25, -3.2], [1.25, -3.2], [-1.25, 3.2], [1.25, 3.2]]) {
-        const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.3, 16), clay(0x1f2328));
-        wh.rotation.z = Math.PI / 2;
-        wh.position.set(x, 0.55, z);
-        bus.add(wh);
-      }
-      const route = sign('201 CITY', '#1f2328', '#f6c94c', 2.2, 0.45);
-      route.position.set(0, 3.0, -5.03);
-      route.rotation.y = Math.PI;
-      bus.add(route);
-      bus.position.set(face * 3.2, 0, 7);
-      g.add(bus);
       length = 16;
       break;
     }

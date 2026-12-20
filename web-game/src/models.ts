@@ -10,17 +10,17 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 export const MODEL_HEIGHT = {
   taxi: 1.65, car: 1.6, auto: 2.3, bus: 3.6, bike: 1.3, rider: 2.0, dog: 0.95,
   lamp: 5.6, signal: 4.6, planter: 1.3, planters: 1.0, chai_cart: 2.7, kiosk: 3.4, bus_stop: 3.2,
-  tree_flower: 6.5, tree_palm: 8.5, tree_street: 7.5, tree_compact: 5.8, bank: 17,
+  tree_flower: 6.5, tree_palm: 8.5, tree_street: 7.5, tree_compact: 5.8, bank: 13, casino: 14,
 } as const;
 export type ModelName = keyof typeof MODEL_HEIGHT;
 
-const loaded = new Map<ModelName, { scene: THREE.Object3D; yaw: number }>();
+const loaded = new Map<ModelName, { scene: THREE.Object3D; yaw: number; fwd?: number }>();
 let ready = false;
 
 /** Starts loading every model (counts toward the loader bar). */
 export async function loadModels(): Promise<void> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  const man: Record<string, { yaw: number }> = await fetch(`models/manifest.json?v=${__BUILD__}`).then((r) => r.json()).catch(() => ({}));
+  const man: Record<string, { yaw: number; fwd?: number }> = await fetch(`models/manifest.json?v=${__BUILD__}`).then((r) => r.json()).catch(() => ({}));
   await Promise.all(
     (Object.keys(MODEL_HEIGHT) as ModelName[]).map(
       (n) =>
@@ -44,7 +44,7 @@ export async function loadModels(): Promise<void> {
                   m.receiveShadow = true;
                 }
               });
-              loaded.set(n, { scene: wrap, yaw: man[n]?.yaw ?? 0 });
+              loaded.set(n, { scene: wrap, yaw: man[n]?.yaw ?? 0, fwd: man[n]?.fwd });
               resolve();
             },
             undefined,
@@ -69,6 +69,17 @@ export function model(n: ModelName, turn = 0): THREE.Group | null {
   const g = new THREE.Group();
   const inner = m.scene.clone(true);
   inner.rotation.y = m.yaw + turn;
+  g.add(inner);
+  return g;
+}
+
+/** A vehicle lined up with the road, its nose pointing down the road (-z, the way Kip runs). */
+export function vehicle(n: ModelName): THREE.Group | null {
+  const m = loaded.get(n);
+  if (!m) return null;
+  const g = new THREE.Group();
+  const inner = m.scene.clone(true);
+  inner.rotation.y = m.fwd ?? m.yaw + Math.PI;
   g.add(inner);
   return g;
 }
