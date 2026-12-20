@@ -9,8 +9,8 @@ import { DISTRICTS } from './landmarks';
 import { World } from './world';
 
 // Creator links (fill in the profile URLs).
-const X_URL = '';
-const LINKEDIN_URL = '';
+const X_URL = 'https://x.com/mRoyisRoyal';
+const LINKEDIN_URL = 'https://www.linkedin.com/in/milind-roy';
 const IOS_URL = 'https://apps.apple.com/app/id6829607552';
 const ANDROID_URL = 'https://play.google.com/store/apps/details?id=com.finlit.kipmoneyquest';
 const SHARE_URL = location.origin + location.pathname;
