@@ -59,3 +59,14 @@ export function cleanContact(raw: string): string {
   if (/^\+?\d{10,13}$/.test(digits)) return digits;
   return '';
 }
+
+/** The one reflection question after a player's first run (anonymous, short). */
+export async function sendReflection(answer: string, level: number, outcome: string): Promise<boolean> {
+  if (!leaderboardOn) return false;
+  const res = await fetch(`${BASE}/reflections?key=${KEY}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields: { answer: { stringValue: answer }, level: { integerValue: String(level) }, outcome: { stringValue: outcome } } }),
+  });
+  return res.ok;
+}

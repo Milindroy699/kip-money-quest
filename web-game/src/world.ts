@@ -11,7 +11,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 import { type Ent, jumpHeight, jumpNeed, LANE_W, SPOTS, type State } from './game';
-import { buildLandmark, chevrons, DISTRICT_LEN, DISTRICTS, districtGate, dog, sign, standee, type LandmarkKind } from './landmarks';
+import { buildLandmark, chevrons, DISTRICT_LEN, DISTRICTS, districtGate, sign, standee, type LandmarkKind, type PropArt } from './landmarks';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 const SKY_TOP = '#5b3f8c';
@@ -414,7 +414,7 @@ export class World {
       }
       if (i % 2 === 0) {
         for (const side of [-1, 1]) {
-          const p = Math.random() < 0.5 ? this.lamp(side) : this.tree(side);
+          const p = this.sideProp(side);
           p.position.z = -i * SEG - SEG / 2;
           this.props.push(p);
           s.add(p);
@@ -552,10 +552,18 @@ export class World {
     });
     for (let d = start + 25; d < start + DISTRICT_LEN - 40; d += 37) {
       at(d + rand(0, 10), () => {
+        // Street life: chai carts, newspaper kiosks, bus stops with a bus, postboxes, parked cars and bikes, dogs.
         const side = Math.random() < 0.5 ? -1 : 1;
-        const o = dog();
-        o.position.x = side * (ROAD_W / 2 + 1.4);
-        return { obj: o, len: 1, side: 0 };
+        const g = new THREE.Group();
+        const kind = pick<PropArt>(['chaiCart', 'kiosk', 'busStop', 'postbox', 'planters', 'car', 'taxi', 'bike2', 'rider', 'dog', 'dog']);
+        g.add(standee(kind, side));
+        if (kind === 'busStop') {
+          const bus = standee('bus', side);
+          bus.position.set(-side * 1.2, 0, -5.5);
+          g.add(bus);
+        }
+        g.position.x = side * (ROAD_W / 2 + (kind === 'dog' ? 1.3 : kind === 'busStop' ? 3.4 : 2.4));
+        return { obj: g, len: 1, side: 0 };
       });
       at(d + 18, () => {
         const side = Math.random() < 0.5 ? -1 : 1;
@@ -660,6 +668,17 @@ export class World {
   }
 
   /** Spawns set pieces as they come into view, moves them, and drops them once passed. */
+  /** Turns billboard props (trees, lamps, signals) to face the camera. */
+  private faceCamera() {
+    const cx = this.camera.position.x;
+    const cz = this.camera.position.z;
+    const turn = (o: THREE.Object3D) => {
+      for (const c of o.children) if (c.userData.billboard) c.rotation.y = Math.atan2(cx - o.position.x, cz - o.position.z);
+    };
+    for (const p of this.props) turn(p);
+    for (const p of this.placed) turn(p.obj);
+  }
+
   private updateJourney(move: number, t: number) {
     this.travelled += move;
     if (this.plannedLevels * DISTRICT_LEN - this.travelled < 400) this.planLevel();
@@ -682,6 +701,7 @@ export class World {
       p.obj.position.z += move;
       p.animate?.(t);
     }
+    this.faceCamera();
     for (const p of this.placed.filter((x) => x.obj.position.z > 30)) this.scene.remove(p.obj);
     this.placed = this.placed.filter((x) => x.obj.position.z <= 30);
   }
@@ -822,6 +842,18 @@ export class World {
       g.add(leaf);
     }
     g.position.x = side * (ROAD_W / 2 + 1.7);
+    return g;
+  }
+
+  /** Trees, lamps, signals and planters along the kerb (painted soft-clay renders). */
+  private sideProp(side: number): THREE.Group {
+    const r = Math.random();
+    // A few real 3D lamps keep the overhead cables running along the street.
+    if (r < 0.18) return this.lamp(side);
+    const kind = pick<PropArt>(['treeFlower', 'treeFlower', 'treeStreet', 'treeCompact', 'treePalm', 'lamp', 'signal', 'planter']);
+    const g = new THREE.Group();
+    g.add(standee(kind, side));
+    g.position.x = side * (ROAD_W / 2 + (kind.startsWith('tree') ? 2.4 : 1.4));
     return g;
   }
 
@@ -1169,7 +1201,7 @@ export class World {
     // The Melt: closer to Kip (and bigger on screen) as the gap closes.
     const closeness = 1 - s.gap;
     this.melt.tick(t);
-    this.melt.sprite.position.set(kx * 0.55 + Math.sin(t * 1.7) * 0.35, -1.9 + closeness * 1.5 + Math.sin(t * 3) * 0.08, 4.4 - closeness * 1.6);
+    this.melt.sprite.position.set(kx * 0.55 - 1.3 * Math.sign(kx || 1) + Math.sin(t * 1.7) * 0.35, -1.9 + closeness * 1.0 + Math.sin(t * 3) * 0.08, 4.6 - closeness * 1.2);
     this.meltLight.position.copy(this.melt.sprite.position).add(new THREE.Vector3(0, 1.5, 0));
     this.meltLight.intensity = 1.5 + closeness * 7;
 

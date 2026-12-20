@@ -2,12 +2,15 @@
 import { autopilot, beatBy, burst, jumpNeed, LEVEL_LEN, BOOSTER_TIME, COIN_VALUE, createGame, dailySeed, endWalkthrough, input, releaseSpot, score, SPOTS, step, type State } from './game';
 import * as THREE from 'three';
 
-import { cleanContact, cleanName, joinWaitlist, leaderboardOn, submitScore, topScores } from './leaderboard';
+import { cleanContact, cleanName, joinWaitlist, leaderboardOn, sendReflection, submitScore, topScores } from './leaderboard';
 import { initAnalytics, track } from './analytics';
 import { Music } from './music';
 import { DISTRICTS } from './landmarks';
 import { World } from './world';
 
+// Creator links (fill in the profile URLs).
+const X_URL = '';
+const LINKEDIN_URL = '';
 const IOS_URL = 'https://apps.apple.com/app/id6829607552';
 const ANDROID_URL = 'https://play.google.com/store/apps/details?id=com.finlit.kipmoneyquest';
 const SHARE_URL = location.origin + location.pathname;
@@ -119,6 +122,7 @@ const utm = (src: string) => `?utm_source=web_game&utm_medium=${src}&utm_campaig
 // ---- Game ---------------------------------------------------------------------------------
 let game: State | null = null;
 let attract: State | null = null;
+let lastRun = { level: 1, outcome: 'none' };
 let runT = 0;
 let hintStep = 0;
 
@@ -132,9 +136,22 @@ const CAPTIONS: [number, string][] = [
   [12.2, 'One small tortoise decided to fight back.'],
   [15.4, 'Your mission: save enough to cross every broken bridge.'],
 ];
+/** Phones get the vertical cut of the film, with captions timed to its shots. */
+const CAPTIONS_M: [number, string][] = [
+  [0.4, 'Kip’s town ran on coins. Every coin went a long way.'],
+  [4.6, 'Then <b>THE MELT</b> came: inflation. It quietly ate the value of everyone’s money.'],
+  [9.9, 'Prices climbed. Savings melted away.'],
+  [12.3, 'One small tortoise decided to fight back.'],
+  [14.9, 'Your mission: save enough to cross every broken bridge.'],
+];
+const portrait = () => window.innerHeight > window.innerWidth;
+
 function playStory(then: () => void, _autoplay = false) {
   const video = $<HTMLVideoElement>('story-video');
   const cap = $('story-cap');
+  const caps = portrait() ? CAPTIONS_M : CAPTIONS;
+  const src = portrait() ? 'intro_m.mp4' : 'intro.mp4';
+  if (!video.src.endsWith(src)) video.src = src;
   storyEl.classList.remove('hidden');
   startPanel.classList.add('hidden');
   let shown = -1;
@@ -151,13 +168,13 @@ function playStory(then: () => void, _autoplay = false) {
   };
   video.ontimeupdate = () => {
     let i = -1;
-    for (let k = 0; k < CAPTIONS.length; k++) if (video.currentTime >= CAPTIONS[k][0]) i = k;
+    for (let k = 0; k < caps.length; k++) if (video.currentTime >= caps[k][0]) i = k;
     if (i !== shown) {
       shown = i;
       cap.classList.remove('on');
       if (i >= 0)
         window.setTimeout(() => {
-          cap.innerHTML = CAPTIONS[i][1];
+          cap.innerHTML = caps[i][1];
           cap.classList.add('on');
         }, 180);
     }
@@ -273,6 +290,16 @@ function finish(s: State) {
       : `The Melt ate ₹${Math.round(s.melted)} of idle cash. Bank at the green INVEST gates to keep it growing.`;
   $('end-level').textContent = `LEVEL ${s.level}`;
   $('end-tip').textContent = TIPS[Math.floor(Math.random() * TIPS.length)];
+  // After the first run only: one reflection question (what stuck?), instead of the tip.
+  let asked = true;
+  try {
+    asked = localStorage.getItem('btm-reflected') === '1';
+  } catch {
+    /* ignore */
+  }
+  $('reflect').classList.toggle('hidden', asked);
+  $('end-tip-row').classList.toggle('hidden', !asked);
+  lastRun = { level: s.level, outcome: s.outcome ?? 'none' };
   if (challengeScore) {
     $('end-kicker').textContent = sc > challengeScore ? `YOU BEAT ${(challengeName || 'YOUR FRIEND').toUpperCase()}! 🏆` : `${(challengeName || 'YOUR FRIEND').toUpperCase()} STILL LEADS (₹${challengeScore})`;
   }
@@ -586,6 +613,28 @@ $<HTMLFormElement>('submit').addEventListener('submit', async (ev) => {
   rank.onclick = () => showBoard(name);
 });
 $('again').addEventListener('click', start);
+$<HTMLFormElement>('reflect').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const answer = $<HTMLInputElement>('reflect-a').value.trim().slice(0, 200);
+  if (answer.length < 2) return;
+  const ok = await sendReflection(answer, lastRun.level, lastRun.outcome).catch(() => false);
+  try {
+    localStorage.setItem('btm-reflected', '1');
+  } catch {
+    /* ignore */
+  }
+  track('reflection', { level: lastRun.level });
+  $('reflect-note').textContent = ok ? 'Thanks! Now go use it. 🐢' : 'Thanks! (Couldn’t send it right now.)';
+  $<HTMLInputElement>('reflect-a').disabled = true;
+});
+// Creator credits: name (linked), profile links when set, and contact.
+{
+  const parts = [`MADE BY ${X_URL || LINKEDIN_URL ? `<a href="${X_URL || LINKEDIN_URL}" target="_blank" rel="noopener">MILIND</a>` : 'MILIND'}`];
+  if (X_URL) parts.push(`<a href="${X_URL}" target="_blank" rel="noopener">𝕏</a>`);
+  if (LINKEDIN_URL) parts.push(`<a href="${LINKEDIN_URL}" target="_blank" rel="noopener">LINKEDIN</a>`);
+  parts.push('<a href="tel:+918777074677">+91 87770 74677</a>');
+  $('credits').innerHTML = parts.join(' · ');
+}
 $('end-menu').addEventListener('click', () => {
   endPanel.classList.add('hidden');
   game = null;

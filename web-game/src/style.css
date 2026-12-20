@@ -329,3 +329,8 @@ kbd { font: 400 12px Bungee, sans-serif; border: 2px solid #154b53; border-radiu
   .poster.has-art .pbtn { max-width: none; }
   .poster.has-art .poster-ui { padding-bottom: calc(env(safe-area-inset-bottom) + 12px); }
 }
+
+.credits a { color: inherit; text-decoration: underline; text-decoration-color: #f6c94c; text-decoration-thickness: 2px; }
+.reflect { margin: 0 0 16px; padding: 12px; border-radius: 14px; background: rgba(167,243,208,.12); border: 2px solid rgba(167,243,208,.5); max-width: 460px; }
+.reflect label { display: block; font: 600 14px/1.4 Inter, sans-serif; margin-bottom: 8px; }
+.reflect small { display: block; margin-top: 6px; font: 500 11px Inter, sans-serif; color: rgba(255,244,220,.7); }

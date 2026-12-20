@@ -78,9 +78,31 @@ export const PROP_ART = {
   mall: { url: 'props/mall.webp', aspect: 1009 / 740, height: 17 },
   auto: { url: 'props/auto.webp', aspect: 801 / 697, height: 2.6 },
   bike: { url: 'props/delivery_bike.webp', aspect: 781 / 735, height: 2.1 },
+  // Street dressing (soft-clay renders, subject-lifted).
+  bus: { url: 'props/bus.webp', aspect: 1305 / 760, height: 3.8 },
+  bike2: { url: 'props/bike2.webp', aspect: 990 / 798, height: 1.4 },
+  busStop: { url: 'props/bus_stop.webp', aspect: 1101 / 738, height: 3.2 },
+  car: { url: 'props/car.webp', aspect: 987 / 668, height: 1.7 },
+  rider: { url: 'props/rider.webp', aspect: 792 / 930, height: 2.1 },
+  treeFlower: { url: 'props/tree_flower.webp', aspect: 999 / 894, height: 6.5 },
+  planters: { url: 'props/planters.webp', aspect: 1474 / 532, height: 1.1 },
+  kiosk: { url: 'props/kiosk.webp', aspect: 969 / 886, height: 3.4 },
+  treePalm: { url: 'props/tree_palm.webp', aspect: 840 / 936, height: 8.5 },
+  planter: { url: 'props/planter.webp', aspect: 948 / 798, height: 1.4 },
+  postbox: { url: 'props/postbox_set.webp', aspect: 1893 / 459, height: 1.5 },
+  lamp: { url: 'props/lamp.webp', aspect: 630 / 898, height: 5.6 },
+  treeStreet: { url: 'props/tree_street.webp', aspect: 1038 / 942, height: 7.5 },
+  taxi: { url: 'props/taxi.webp', aspect: 1161 / 692, height: 1.8 },
+  signal: { url: 'props/signal.webp', aspect: 252 / 954, height: 4.6 },
+  chaiCart: { url: 'props/chai_cart.webp', aspect: 1095 / 842, height: 2.7 },
+  treeCompact: { url: 'props/tree_compact.webp', aspect: 852 / 904, height: 5.8 },
+  dog: { url: 'props/dog.webp', aspect: 699 / 662, height: 1.0 },
 } as const;
+export type PropArt = keyof typeof PROP_ART;
+/** Upright, round things look right from any angle, so they always turn to face the camera. */
+export const BILLBOARD: PropArt[] = ['treeFlower', 'treePalm', 'treeStreet', 'treeCompact', 'lamp', 'signal'];
 const texCache = new Map<string, THREE.Texture>();
-export function standee(kind: keyof typeof PROP_ART, side: number): THREE.Mesh {
+export function standee(kind: PropArt, side: number): THREE.Mesh {
   const a = PROP_ART[kind];
   let tex = texCache.get(a.url);
   if (!tex) {
@@ -96,6 +118,7 @@ export function standee(kind: keyof typeof PROP_ART, side: number): THREE.Mesh {
   // Turned to face the player coming up the road (the renders are front three-quarter views).
   m.rotation.y = side < 0 ? 0.55 : -0.55;
   m.userData.noShadow = true;
+  if (BILLBOARD.includes(kind)) m.userData.billboard = true;
   return m;
 }
 

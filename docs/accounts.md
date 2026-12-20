@@ -125,6 +125,16 @@ The teen's screen explains why: "You're under 18, so a parent or guardian signs 
          allow read, update, delete: if false;
        }
 
+       // Beat The Melt: one anonymous reflection after a player's first run ("what would you do differently?").
+       match /reflections/{id} {
+         allow create: if request.resource.data.keys().hasOnly(['answer', 'level', 'outcome'])
+                       && request.resource.data.answer is string
+                       && request.resource.data.answer.size() >= 2 && request.resource.data.answer.size() <= 200
+                       && request.resource.data.level is int && request.resource.data.level >= 1 && request.resource.data.level <= 500
+                       && request.resource.data.outcome is string && request.resource.data.outcome.size() <= 16;
+         allow read, update, delete: if false;
+       }
+
        // Friend duels: the creator owns side a; one friend can claim side b. Scores are never stored.
        match /duels/{code} {
          allow read: if signedIn();

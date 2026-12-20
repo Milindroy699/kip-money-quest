@@ -72,7 +72,7 @@
 
     <!-- Story: why we run -->
     <section id="story" class="story hidden" aria-live="polite">
-      <video id="story-video" src="intro.mp4" poster="intro_poster.jpg" playsinline preload="auto"></video>
+      <video id="story-video" poster="intro_poster.jpg" playsinline preload="auto"></video>
       <div class="story-shade"></div>
       <p id="story-cap" class="story-cap"></p>
       <div class="story-ui"><span class="story-kicker">THE STORY SO FAR</span><span><button id="story-sound" class="hidden">🔊 TAP FOR SOUND</button> <button id="story-skip">SKIP ›</button></span></div>
@@ -108,7 +108,7 @@
         <p id="best-line" class="best"></p>
         <p id="challenge-line" class="challenge hidden"></p>
         <button id="story-replay" class="story-link">▶ Watch the story</button>
-        <p class="credits">MADE BY <u>MILIND</u> · WITH SUPPORT FROM <u>SHERRY</u> &amp; <u>NILAVA</u></p>
+        <p id="credits" class="credits">MADE BY MILIND · <a href="tel:+918777074677">+91 87770 74677</a></p>
       </div>
     </section>
 
@@ -130,7 +130,12 @@
         <p class="end-tags"><span id="end-level">LEVEL 1</span><span id="new-best" class="hidden">⭐ NEW BEST</span></p>
         <h2 id="end-title">You outran The Melt!</h2>
         <p id="end-line" class="end-line"></p>
-        <p class="end-tip">💡 <span id="end-tip"></span></p>
+        <p id="end-tip-row" class="end-tip">💡 <span id="end-tip"></span></p>
+        <form id="reflect" class="reflect hidden">
+          <label for="reflect-a"><b>One quick question:</b> what would you do differently with your savings on the next run?</label>
+          <div class="wl-row"><input id="reflect-a" maxlength="200" placeholder="e.g. bank before every jump" /><button>SEND</button></div>
+          <small id="reflect-note">Optional and anonymous. It helps us see what you learned.</small>
+        </form>
         <div class="end-actions">
           <button id="again" class="ebtn go">↻ PLAY AGAIN</button>
           <button id="end-menu" class="ebtn">MENU</button>

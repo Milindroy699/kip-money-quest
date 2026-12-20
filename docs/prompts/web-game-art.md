@@ -95,3 +95,45 @@ Rolling hills and S-bends, a curved horizon, an enclosed subway section, a broke
 each level's end, district gateways, landmarks, traffic, a live attract mode behind the menu, and
 a speed blur. The assets above replace the hand-built shapes with richer models: same layout, much
 more polish.
+
+---
+
+## E. Hype trailer (Google Flow, 30 s, 16:9 and 9:16)
+
+A launch trailer for social media and the landing page: fast, flashy, game-like. Five shots of
+about 6 s each. Add **Kip, The Melt, the auto-rickshaw and the red bank** as ingredients. Music:
+an energetic Indian-electronic beat with dhol and a sitar hook, building to a drop at shot 4.
+
+**1. Cold open (6 s)**
+```
+[STYLE] Extreme close-up of a shiny gold coin spinning on a cobbled Indian street at golden hour, slow motion. A drop of glowing purple mist falls onto it and the coin starts to melt and drip. Hard cut feel, cinematic macro lens, shallow depth of field. No text.
+```
+**2. The chase begins (6 s)**
+```
+[STYLE] Low tracking shot racing just behind Kip (reference image) as he sprints down a soft-clay Indian market street, coins flying up as he grabs them, striped awnings and bunting whipping past, motion blur at the edges. Behind him The Melt (reference image) surges after him, huge and glowing purple, swallowing coins. High energy, fast camera, speed lines. No text.
+```
+**3. Dodge and swerve (6 s)**
+```
+[STYLE] Fast-cut action: Kip leaps over a red-and-white striped barrier with a "FEE" look to it, swerves past a flashing neon casino, ducks under a giant "SALE" banner, and weaves between auto-rickshaws and delivery scooters on a winding road that banks left and right. Dynamic camera swinging around him, slow-motion at the peak of the jump, then snapping back to full speed. No readable text.
+```
+**4. The broken bridge (6 s)**
+```
+[STYLE] Kip races up a flyover ramp toward a broken gap in the road, the far side across a long drop, The Melt right behind him. He hits a glowing green "INVEST" gate, gold coins swirl into a vault, and he launches into a huge heroic leap across the gap in slow motion, the city glowing below in the sunset, camera orbiting around him mid-air. Epic, triumphant. No text.
+```
+**5. Title beat (6 s)**
+```
+[STYLE] Kip lands safely on the far side and skids to a stop, turning to the camera with a confident grin and pushing his round glasses up. Behind him The Melt stops at the edge of the gap, frustrated and shrinking. Golden coins rain gently around Kip. The camera pulls back and up to reveal the whole soft-clay city at sunset. Leave the upper third clear for a title. No text.
+```
+
+Hand-off: save as `trailer_16x9.mp4` / `trailer_9x16.mp4`. I'll add the logo and "How far can
+your savings take you? · Play free" end card, trim it to the beat, and use it on the landing page
+and for social.
+
+## F. Fixing the 3D models (they're shape-only right now)
+
+The `.glb` files you made have **geometry but no colour or texture**, so they'd render grey.
+In **Hunyuan3D-2** run the full pipeline ("Generate Shape" **and** "Generate Texture"; on the
+Space, use the textured / "Gen Textured Shape" button), or use **TRELLIS**, which always outputs
+textured GLBs. Also set the face count to about **20,000** (the Kip, Melt, bike, bus, bus stop, car,
+newspaper and tree files are 1.5 million faces each, too heavy for phones). Re-export and drop them
+in Downloads with the same names.
