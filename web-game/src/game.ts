@@ -222,6 +222,11 @@ function spawnRow(s: State) {
     for (let i = 1; i <= 4; i++) add(s, 'coin', lane, levelEnd - 40 - s.distance - i * 2.6);
   }
 
+  // Keep the level's last INVEST gate clear: nothing bad within 10 m of it.
+  if (Math.abs(s.nextRowAt - (levelEnd - 40)) < 10) {
+    s.nextRowAt = levelEnd - 40 + 10;
+    return;
+  }
   if (s.nextRowAt >= s.nextGateAt) {
     // An INVEST gate, with a short trail of coins leading into it.
     add(s, 'gate', lane, at);
@@ -234,14 +239,20 @@ function spawnRow(s: State) {
   if (r() < 0.5 - progress * 0.1) {
     // A line of coins in one lane (sometimes arcing over a FEE bar).
     const n = 4 + Math.floor(r() * 3);
-    const withFee = r() < 0.3;
+    const withFee = r() < 0.3 && s.nextRowAt + n * 2.4 + 14 < s.nextGateAt; // no fee right before a gate
     for (let i = 0; i < n; i++) add(s, 'coin', lane, at + i * 2.4);
     if (withFee) add(s, 'fee', lane, at + n * 2.4 + 2);
-    else if (s.nextRowAt > 60 && r() < 0.22) add(s, (['magnet', 'shield', 'sip'] as Kind[])[Math.floor(r() * 3)], lane, at + n * 2.4 + 2.4);
+    else if (s.nextRowAt > 60 && s.nextRowAt + n * 2.4 + 14 < s.nextGateAt && r() < 0.22) add(s, (['magnet', 'shield', 'sip'] as Kind[])[Math.floor(r() * 3)], lane, at + n * 2.4 + 2.4);
     s.nextRowAt += n * 2.4 + (withFee ? 8 : 6);
     return;
   }
 
+  // Right before a gate, only coins (good and bad things keep their distance).
+  if (s.nextGateAt - s.nextRowAt < 14) {
+    for (let i = 0; i < 3; i++) add(s, 'coin', lane, at + i * 2.4);
+    s.nextRowAt = s.nextGateAt;
+    return;
+  }
   // Obstacles: one or two lanes blocked, never all three.
   const kinds: Kind[] = ['sale', 'fee', 'scooter'];
   const k1 = kinds[Math.floor(r() * 3)];
@@ -330,6 +341,14 @@ export function step(s: State, dtRaw: number) {
       continue;
     }
     e.z -= move - (e.speed ?? 0) * dt;
+    // Traffic never drives into the thing ahead of it in its lane (a gate, a stall, a fee bar, a
+    // booster or another vehicle): it holds 7 m back, so good and bad things never overlap.
+    if (e.speed) {
+      for (const o of s.ents) {
+        if (o === e || o.done || o.lane !== e.lane || o.kind === 'coin') continue;
+        if (o.z > e.z && o.z - e.z < 7) e.z = o.z - 7;
+      }
+    }
     if (e.z > 0.7 || e.z < -0.7) continue;
     if (e.kind === 'chasm') {
       e.done = true;

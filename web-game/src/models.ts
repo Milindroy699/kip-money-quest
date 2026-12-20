@@ -42,6 +42,13 @@ export async function loadModels(): Promise<void> {
                 if (m.isMesh) {
                   m.castShadow = true;
                   m.receiveShadow = true;
+                  // Projection-painted models (material 'clay') read dull in shade: let their paint glow a little.
+                  const mat = m.material as THREE.MeshStandardMaterial;
+                  if (mat.name === 'clay' && mat.map) {
+                    mat.emissive = new THREE.Color(0xffffff);
+                    mat.emissiveMap = mat.map;
+                    mat.emissiveIntensity = 0.35;
+                  }
                 }
               });
               loaded.set(n, { scene: wrap, yaw: man[n]?.yaw ?? 0, fwd: man[n]?.fwd });

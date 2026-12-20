@@ -400,6 +400,11 @@ function handleEvents(s: State) {
 
 let bannerTimer = 0;
 function banner(big: string, small: string) {
+  // Never on top of a lesson card or a walkthrough tip: wait until they're gone.
+  if (lessonT > 0 || !spotEl.classList.contains('hidden')) {
+    window.setTimeout(() => banner(big, small), 600);
+    return;
+  }
   const el = document.createElement('div');
   el.className = 'big-banner';
   el.innerHTML = `${big}<small></small>`;
@@ -440,7 +445,7 @@ const LESSONS: Record<string, { good: boolean; title: string; chain: string[]; l
 };
 const seenLessons = new Set<string>(JSON.parse(localStorage.getItem('btm_lessons') ?? '[]') as string[]);
 let lessonT = 0;
-const LESSON_LEN = 2.8;
+const LESSON_LEN = 2.4;
 const lessonEl = $('lesson');
 function lesson(key: string, focus: THREE.Object3D | null = null) {
   if (seenLessons.has(key) || lessonT > 0 || ff || !LESSONS[key]) return;
@@ -485,7 +490,7 @@ function lessonTick(realDt: number): number {
     world.focusObj = null;
     return 1;
   }
-  return 1 - 0.85 * Math.max(0, k);
+  return 1 - 0.65 * Math.max(0, k);
 }
 
 function walkthroughDone() {
@@ -887,7 +892,12 @@ function frame(now: number) {
     if (demo) autopilot(game);
     const slow = lessonTick(dt);
     dt *= slow;
-    for (const c of world.cues.splice(0)) lesson(c.kind, c.obj);
+    // Lessons wait for the walkthrough card and any other lesson, and only fire while the
+    // linked places are still ahead and in view.
+    if (!game.spot && lessonT <= 0) {
+      const c = world.cues.shift();
+      if (c && c.obj.position.z < -8) lesson(c.kind, c.obj);
+    }
     step(game, dt);
     runT += dt;
     hints(runT);

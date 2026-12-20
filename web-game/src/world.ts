@@ -24,6 +24,8 @@ const SUN_DIR = new THREE.Vector3(-0.32, 0.1, -1).normalize();
 const ROAD_W = LANE_W * 3 + 1.6;
 /** Metres between a linked pair of places. */
 const PAIR_GAP = 20;
+// Test aid: ?vehicle=auto makes all traffic that model.
+const TEST_VEHICLE = new URLSearchParams(location.search).get('vehicle');
 const TEST_TUNNEL = new URLSearchParams(location.search).has('tunnel');
 const SEG = 10;
 const SIDE_COUNT = 22;
@@ -191,7 +193,7 @@ export class World {
   private clouds: THREE.Mesh[] = [];
   /** Set pieces placed along the journey, by road distance from the start. */
   private placed: { at: number; obj: THREE.Object3D; animate?: (t: number) => void; len: number; side: number }[] = [];
-  private plan: { at: number; make: () => { obj: THREE.Object3D; animate?: (t: number) => void; len: number; side: number } }[] = [];
+  private plan: { at: number; side?: number; make: () => { obj: THREE.Object3D; animate?: (t: number) => void; len: number; side: number } }[] = [];
   private travelled = 0;
   private kerbTex!: THREE.CanvasTexture;
   private startLine!: THREE.Mesh;
@@ -538,7 +540,7 @@ export class World {
     const di = li % DISTRICTS.length;
     const dist = DISTRICTS[di];
     const start = li * DISTRICT_LEN;
-    const at = (d: number, make: (typeof this.plan)[number]['make']) => this.plan.push({ at: d, make });
+    const at = (d: number, make: (typeof this.plan)[number]['make'], side?: number) => this.plan.push({ at: d, make, side });
     at(start + (li === 0 ? 30 : 22), () => ({ obj: districtGate(di, ROAD_W, li + 1), len: 2, side: 0 }));
     // Landmarks; a pair's second place stands right after the first, same side, linked by a trail.
     const lx = (k: LandmarkKind, side: number) => side * (ROAD_W / 2 + 4.2 + (k === 'crypto' || k === 'lottery' || k === 'atm' ? -1.8 : 5));
@@ -557,7 +559,7 @@ export class World {
         const l = buildLandmark(k, side);
         l.group.position.x = lx(k, side);
         return { obj: l.group, animate: l.animate, len: l.length, side };
-      });
+      }, side);
       if (partner && prev) {
         const good = PAIRS[prev]!.good;
         at(d - PAIR_GAP / 2, () => {
@@ -569,9 +571,11 @@ export class World {
       prevAt = d;
       prevSide = side;
     });
+    const busy = (d: number) => this.plan.some((p) => Math.abs(p.at - d) < 16) || (di === 0 && d > start + 70 && d < start + 250);
     for (let d = start + 25; d < start + DISTRICT_LEN - 40; d += 70) {
       if (di === 1 && d > start + 115 && d < start + 275) continue; // keep the subway clear
-      at(d + rand(0, 10), () => {
+      if (busy(d)) continue; // never on top of a landmark or the bazaar stalls
+      at(d + rand(0, 6), () => {
         // Street life: chai carts, newspaper kiosks, bus stops, postboxes, planters, dogs (no vehicles on the pavement).
         const side = Math.random() < 0.5 ? -1 : 1;
         const kind = pick<ModelName | 'postbox'>(['chai_cart', 'kiosk', 'bus_stop', 'postbox', 'planters', 'dog', 'dog']);
@@ -579,10 +583,15 @@ export class World {
         const g = (kind === 'postbox' ? null : model(kind, turn)) ?? new THREE.Group();
         if (!g.children.length) g.add(standee('postbox', side));
         g.position.set(side * (ROAD_W / 2 + (kind === 'dog' ? 1.3 : kind === 'bus_stop' ? 3.4 : 2.4)), 0.25, 0); // stands on the pavement (0.25 high)
-        return { obj: g, len: 1, side: 0 };
+        return { obj: g, len: 3, side };
       });
     }
-    if (di === 0) for (let d = start + 80; d < start + 240; d += 7) for (const side of [-1, 1]) at(d, () => ({ obj: this.bazaarStall(side), len: 6, side }));
+    if (di === 0) {
+      // Bazaar stalls, leaving a gap wherever a landmark stands on that side.
+      const marks = this.plan.filter((p) => p.at >= start && p.at < start + DISTRICT_LEN);
+      const taken = (d: number, side: number) => marks.some((p) => p.side === side && Math.abs(p.at - d) < 14);
+      for (let d = start + 80; d < start + 240; d += 7) for (const side of [-1, 1]) if (!taken(d, side)) at(d, () => ({ obj: this.bazaarStall(side), len: 6, side }));
+    }
     // Test aid: ?tunnel=1 puts the subway at the start of level 1.
     const tunnelHere = di === 1 || (li === 0 && TEST_TUNNEL);
     const t0 = li === 0 && TEST_TUNNEL ? start + 60 : start + 140;
@@ -785,18 +794,29 @@ export class World {
       p.obj.position.z += move;
       p.animate?.(t);
       const cue = p.obj.userData.cue as string | undefined;
-      if (cue && p.obj.position.z > -45) {
+      if (cue && p.obj.position.z > -38) {
         p.obj.userData.cue = undefined;
         this.cues.push({ kind: cue, obj: p.obj });
       }
     }
-    // Inside the subway, nothing from the street (trees, lamps, bunting, parked autos) may poke
-    // through the walls or roof: hide every recycled prop that falls within a tunnel bay.
-    const bays = this.placed.filter((p) => p.side === 2);
-    if (bays.length) {
-      const near = (z: number) => bays.some((b) => Math.abs(z - b.obj.position.z) < b.len / 2 + 4);
-      for (const o of [...this.props, ...this.overhead]) if (o.visible && near(o.position.z)) o.visible = false;
-      for (const p of this.placed) if (p.side !== 2 && p.obj.visible && near(p.obj.position.z)) p.obj.visible = false;
+    // No overlaps: every placed thing (stall, landmark, kiosk, subway) clears the recycled kerb props
+    // (trees, lamps, planters) on its side of the street; big ones also clear the buildings behind.
+    // Inside the subway nothing from the street may show at all.
+    for (const p of this.placed) {
+      if (p.side === 0) continue;
+      const z = p.obj.position.z;
+      if (z < -190 || z > 20) continue;
+      const reach = p.len / 2 + (p.side === 2 ? 4 : 3);
+      for (const o of this.props) {
+        if (!o.visible || Math.abs(o.position.z - z) > reach) continue;
+        const sameSide = p.side === 2 || Math.sign(o.position.x) === p.side;
+        if (!sameSide) continue;
+        if (o.userData.side === undefined || p.len >= 6) o.visible = false;
+      }
+      if (p.side === 2) {
+        for (const o of this.overhead) if (o.visible && Math.abs(o.position.z - z) < reach) o.visible = false;
+        for (const q of this.placed) if (q.side !== 2 && q.obj.visible && Math.abs(q.obj.position.z - z) < reach) q.obj.visible = false;
+      }
     }
     this.faceCamera();
     for (const p of this.placed.filter((x) => x.obj.position.z > 30)) this.scene.remove(p.obj);
@@ -1189,7 +1209,7 @@ export class World {
       case 'scooter': {
         // Traffic: painted 3D vehicles driving the same way, slower than Kip.
         // Seen from behind as you catch them up (the paint is mirrored front-to-back, which reads fine at speed).
-        const v = vehicle(VEHICLES[variant % VEHICLES.length] as ModelName);
+        const v = vehicle((TEST_VEHICLE ?? VEHICLES[variant % VEHICLES.length]) as ModelName);
         if (v) {
           // The collision point is the back bumper: long vehicles extend ahead of it.
           const len = new THREE.Box3().setFromObject(v).getSize(new THREE.Vector3()).z;
