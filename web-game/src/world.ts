@@ -10,7 +10,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
-import { type Ent, jumpHeight, jumpNeed, LANE_W, SPOTS, type State } from './game';
+import { type Ent, jumpHeight, jumpNeed, LANE_W, SPOTS, type State, VEHICLES } from './game';
 import { model, type ModelName } from './models';
 import { buildLandmark, chevrons, DISTRICT_LEN, DISTRICTS, districtGate, sign, standee, type LandmarkKind, type PropArt } from './landmarks';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -710,10 +710,44 @@ export class World {
     this.placed = this.placed.filter((x) => x.obj.position.z <= 30);
   }
 
+  /**
+   * Adaptive quality: watches the frame time and steps quality down on slow devices (resolution,
+   * then bloom, then speed blur, then shadows), and back up a notch if there's lots of headroom.
+   */
+  private quality = 4;
+  private ftAvg = 16;
+  private qTimer = 0;
+  private baseRatio = Math.min(window.devicePixelRatio, MOBILE ? 1.5 : 2);
+  adapt(dt: number) {
+    this.ftAvg += (dt * 1000 - this.ftAvg) * 0.05;
+    this.qTimer += dt;
+    if (this.qTimer < 2) return;
+    if (this.ftAvg > 24 && this.quality > 0) {
+      this.quality--;
+      this.qTimer = 0;
+      this.applyQuality();
+    } else if (this.ftAvg < 13 && this.quality < 4 && this.qTimer > 8) {
+      this.quality++;
+      this.qTimer = 0;
+      this.applyQuality();
+    }
+  }
+  private applyQuality() {
+    const q = this.quality;
+    const ratio = q >= 4 ? this.baseRatio : q === 3 ? Math.min(this.baseRatio, 1.25) : 1;
+    this.renderer.setPixelRatio(ratio);
+    this.composer.setPixelRatio(ratio);
+    this.bloom.enabled = q >= 3;
+    this.speedPass.enabled = q >= 2;
+    this.renderer.shadowMap.enabled = q >= 1;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.resize(window.innerWidth, window.innerHeight);
+  }
+
   resize(w: number, h: number) {
     this.renderer.setSize(w, h, false);
     this.composer?.setSize(w, h);
-    this.composer?.setPixelRatio(Math.min(window.devicePixelRatio, MOBILE ? 1.5 : 2));
+    this.composer?.setPixelRatio(this.renderer.getPixelRatio());
     this.camera.aspect = w / h;
     // Portrait phones need a wider view to see all three lanes.
     this.camera.fov = w / h < 0.8 ? 74 : 60;
@@ -951,7 +985,7 @@ export class World {
 
   private make(kind: Ent['kind'], variant: number, label = ''): THREE.Object3D {
     const pool = (this.pools[kind] ??= []);
-    const reused = kind === 'chasm' ? undefined : pool.pop();
+    const reused = kind === 'chasm' || kind === 'scooter' ? undefined : pool.pop();
     if (reused) {
       reused.visible = true;
       return reused;
@@ -1064,9 +1098,13 @@ export class World {
         break;
       }
       case 'scooter': {
-        // Oncoming traffic: painted 3D vehicles driving toward Kip.
-        const v = model((['taxi', 'car', 'auto', 'rider', 'bike', 'delivery_bike', 'taxi', 'auto'] as ModelName[])[variant % 8], 0);
+        // Traffic: painted 3D vehicles driving the same way, slower than Kip.
+        // Seen from behind as you catch them up (the paint is mirrored front-to-back, which reads fine at speed).
+        const v = model(VEHICLES[variant % VEHICLES.length] as ModelName, Math.PI);
         if (v) {
+          // The collision point is the back bumper: long vehicles extend ahead of it.
+          const len = new THREE.Box3().setFromObject(v).getSize(new THREE.Vector3()).z;
+          v.position.z = -len / 2 + 0.6;
           g.add(v);
           break;
         }
@@ -1117,7 +1155,10 @@ export class World {
     this.shake = 0.35;
   }
 
+  private lastDt = 1 / 60;
+
   update(s: State, move: number, t: number, dt: number) {
+    this.lastDt = dt;
     // Scroll the ground and recycle the street.
     this.roadTex.offset.y += move / 10;
     this.sideTex.offset.y += move / 4;
@@ -1272,6 +1313,7 @@ export class World {
   }
 
   private draw(t: number) {
+    this.adapt(this.lastDt);
     this.grade.uniforms.uTime.value = t % 10;
     this.composer.render();
   }

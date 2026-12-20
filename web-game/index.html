@@ -19,6 +19,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Inter:wght@500;700;800&family=Kaushan+Script&family=Bungee&display=swap" rel="stylesheet" />
+    <link rel="preload" as="image" href="poster.jpg" media="(min-aspect-ratio: 1/1)" />
+    <link rel="preload" as="image" href="poster_m.jpg" media="(max-aspect-ratio: 1/1)" />
+    <link rel="preload" as="image" href="kip_run_sheet.webp" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
@@ -72,7 +75,7 @@
 
     <!-- Story: why we run -->
     <section id="story" class="story hidden" aria-live="polite">
-      <video id="story-video" poster="intro_poster.jpg" playsinline preload="auto"></video>
+      <video id="story-video" poster="intro_poster.jpg" playsinline preload="none"></video>
       <div class="story-shade"></div>
       <p id="story-cap" class="story-cap"></p>
       <div class="story-ui"><span class="story-kicker">THE STORY SO FAR</span><span><button id="story-sound" class="hidden">🔊 TAP FOR SOUND</button> <button id="story-skip">SKIP ›</button></span></div>

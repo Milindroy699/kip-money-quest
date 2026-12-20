@@ -41,7 +41,9 @@ const loaded = new Promise<void>((resolve) => {
 });
 initAnalytics();
 // The 3D props load first (they count toward the loader bar), then the world is built with them.
-await loadModels();
+// Wait at most ~2.5 s for the 3D props: anything not ready yet uses its painted cut-out, and
+// later scenery picks the models up as they arrive.
+await Promise.race([loadModels(), new Promise((r) => window.setTimeout(r, 2500))]);
 const world = new World(canvas);
 
 // ---- Track: today's, or a friend's challenge -------------------------------------------

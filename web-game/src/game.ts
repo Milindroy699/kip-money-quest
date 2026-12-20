@@ -15,7 +15,7 @@ export interface Ent {
   /** Distance ahead of Kip along the road (metres); negative once passed. */
   z: number;
   done: boolean;
-  /** Traffic drives toward you (negative = oncoming).*/
+  /** Traffic drives the same way as you, a little slower, so you catch it up. */
   speed?: number;
   /** A visual variant (colour etc.). */
   variant: number;
@@ -41,13 +41,16 @@ export const SPOTS: Record<Spot, { good: boolean; title: string; line: string; m
   gate: { good: true, title: 'INVEST gate', line: 'Bank your coins here. Banked money grows and The Melt can’t touch it.', move: 'Run through it' },
   sale: { good: false, title: 'SALE stall', line: 'Impulse buys. They grab your idle coins.', move: 'Swerve to another lane' },
   fee: { good: false, title: 'FEE bar', line: 'Fees quietly nibble your money.', move: 'Swipe ↑ to jump it' },
-  scooter: { good: false, title: 'Traffic', line: 'Crash and you drop coins, and The Melt catches up.', move: 'Swerve around it' },
+  scooter: { good: false, title: 'Traffic', line: 'Crash and you drop coins, and The Melt catches up.', move: 'Swerve, or swipe ↑ to jump bikes and cars' },
   booster: { good: true, title: 'Boosters', line: '🧲 pulls in coins · 🛡️ FD Shield blocks one hit · 🔁 SIP banks for you.', move: 'Grab them!' },
 };
 /** How close (metres) a new kind of thing gets before the walkthrough stops on it. */
 export const SPOT_Z = 13;
 
 export const LANE_W = 2.4;
+/** Traffic models by variant; the small ones can be jumped, buses and autos can't. */
+export const VEHICLES = ['taxi', 'car', 'auto', 'rider', 'bike', 'delivery_bike', 'taxi', 'bus'] as const;
+export const JUMPABLE = new Set<string>(['taxi', 'car', 'rider', 'bike', 'delivery_bike']);
 export const DURATION = 60;
 /** Metres of road per level; each level ends at a broken flyover (the Emergency Fund Jump). */
 export const LEVEL_LEN = 440;
@@ -242,12 +245,12 @@ function spawnRow(s: State) {
   // Obstacles: one or two lanes blocked, never all three.
   const kinds: Kind[] = ['sale', 'fee', 'scooter'];
   const k1 = kinds[Math.floor(r() * 3)];
-  add(s, k1, lane, at, k1 === 'scooter' ? { speed: -(3 + r() * 3) } : {});
+  add(s, k1, lane, at, k1 === 'scooter' ? { speed: 5 + r() * 3 } : {});
   if (r() < 0.35 + progress * 0.35) {
     const other = ([-1, 0, 1] as Lane[]).filter((l) => l !== lane);
     const l2 = other[Math.floor(r() * 2)];
     const k2 = kinds[Math.floor(r() * 3)];
-    add(s, k2, l2, at + (r() < 0.5 ? 0 : 5), k2 === 'scooter' ? { speed: -(3 + r() * 3) } : {});
+    add(s, k2, l2, at + (r() < 0.5 ? 0 : 5), k2 === 'scooter' ? { speed: 5 + r() * 3 } : {});
     // A coin or two in the free lane as a reward for reading the road.
     const free = ([-1, 0, 1] as Lane[]).find((l) => l !== lane && l !== l2)!;
     add(s, 'coin', free, at);
@@ -386,8 +389,13 @@ export function step(s: State, dtRaw: number) {
         e.done = true;
         hit(s, 'fee');
         break;
-      case 'sale':
       case 'scooter':
+        // Small vehicles can be jumped; buses and autos have to be dodged.
+        if (airborne && JUMPABLE.has(VEHICLES[e.variant % VEHICLES.length])) break;
+        e.done = true;
+        hit(s, 'scooter');
+        break;
+      case 'sale':
         e.done = true;
         hit(s, e.kind);
         break;
@@ -443,7 +451,7 @@ export function autopilot(s: State) {
   const best = lanes.reduce((a, b) => (value(b) > value(a) ? b : a), s.lane);
   if (best < s.lane && Math.abs(s.laneX - s.lane) < 0.2) input(s, 'left');
   else if (best > s.lane && Math.abs(s.laneX - s.lane) < 0.2) input(s, 'right');
-  if (ahead.some((e) => e.kind === 'fee' && e.lane === s.lane && e.z < 4.5 && e.z > 1.5)) input(s, 'jump');
+  if (ahead.some((e) => (e.kind === 'fee' || (e.kind === 'scooter' && JUMPABLE.has(VEHICLES[e.variant % VEHICLES.length]))) && e.lane === s.lane && e.z < 4.5 && e.z > 1.5)) input(s, 'jump');
 }
 
 const SPOT_OF: Partial<Record<Kind, Spot>> = { coin: 'coin', gate: 'gate', sale: 'sale', fee: 'fee', scooter: 'scooter', magnet: 'booster', shield: 'booster', sip: 'booster' };
