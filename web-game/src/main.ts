@@ -405,6 +405,7 @@ function banner(big: string, small: string) {
     window.setTimeout(() => banner(big, small), 600);
     return;
   }
+  hud.querySelectorAll('.big-banner').forEach((b) => b.remove()); // one at a time, never stacked
   const el = document.createElement('div');
   el.className = 'big-banner';
   el.innerHTML = `${big}<small></small>`;
@@ -620,24 +621,25 @@ window.addEventListener('keydown', (e) => {
   e.preventDefault();
 });
 let touch: { x: number; y: number; used: boolean } | null = null;
-canvas.addEventListener('pointerdown', (e) => (touch = { x: e.clientX, y: e.clientY, used: false }));
+canvas.addEventListener('pointerdown', (e) => {
+  if (!e.isPrimary) return; // a second finger never steers
+  touch = { x: e.clientX, y: e.clientY, used: false };
+});
+// iOS edge swipes and notifications cancel the touch; drop it so the next tap isn't misread.
+window.addEventListener('pointercancel', () => (touch = null));
+window.addEventListener('contextmenu', (e) => e.preventDefault());
 window.addEventListener('pointermove', (e) => {
   if (!touch || touch.used || !game || game.over) return;
   const dx = e.clientX - touch.x;
   const dy = e.clientY - touch.y;
-  if (Math.max(Math.abs(dx), Math.abs(dy)) < 26) return;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 22) return;
   touch.used = true;
   if (game.spot) hideSpot(true);
   if (Math.abs(dx) > Math.abs(dy)) input(game, dx > 0 ? 'right' : 'left');
   else if (dy < 0) input(game, 'jump');
 });
-let lastTap = 0;
 window.addEventListener('pointerup', (e) => {
-  if (touch && !touch.used && e.target === canvas) {
-    const now = performance.now();
-    if (now - lastTap < 280) doBurst();
-    lastTap = now;
-  }
+  if (!e.isPrimary) return;
   // A quick tap (no swipe): tap the left or right side to switch lanes.
   if (touch && !touch.used && game && game.spot) hideSpot(true);
   else if (touch && !touch.used && game && !game.over && e.target === canvas) input(game, e.clientX < innerWidth / 2 ? 'left' : 'right');

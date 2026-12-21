@@ -519,6 +519,7 @@ export class World {
     this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);
     this.composer.addPass(new OutputPass());
+    if (MOBILE) this.applyQuality();
   }
 
   private plannedLevels = 0;
@@ -827,7 +828,7 @@ export class World {
    * Adaptive quality: watches the frame time and steps quality down on slow devices (resolution,
    * then bloom, then speed blur, then shadows), and back up a notch if there's lots of headroom.
    */
-  private quality = 4;
+  private quality = MOBILE ? 3 : 4; // phones start a notch down and climb if there's headroom
   private ftAvg = 16;
   private qTimer = 0;
   private baseRatio = Math.min(window.devicePixelRatio, MOBILE ? 1.5 : 2);
