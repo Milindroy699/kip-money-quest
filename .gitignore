@@ -53,3 +53,13 @@ design/source-art/_not-game-art/
 *.aab
 *.ipa
 design/source-art/web-game/3d/
+
+# Unity prototype (generated folders)
+unity-game/Library/
+unity-game/Temp/
+unity-game/Obj/
+unity-game/Logs/
+unity-game/UserSettings/
+unity-game/Builds/
+unity-game/*.csproj
+unity-game/*.sln
