@@ -11,8 +11,9 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 import { type Ent, jumpHeight, jumpNeed, LANE_W, SPOTS, type State, VEHICLES } from './game';
-import { model, vehicle, type ModelName } from './models';
+import { model, vehicle, MODEL_HEIGHT, type ModelName } from './models';
 import { buildLandmark, PAIRS, DISTRICT_LEN, DISTRICTS, districtGate, sign, standee, type LandmarkKind, type PropArt } from './landmarks';
+import { bake } from './bake';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
@@ -211,7 +212,7 @@ function grassField(count: number, len: number) {
   g.setAttribute('aOff', new THREE.InstancedBufferAttribute(off, 4));
   g.setAttribute('aTint', new THREE.InstancedBufferAttribute(tint, 3));
   const uniforms = { uScroll: { value: 0 }, uTime: { value: 0 }, uLen: { value: len } };
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   mat.userData.curved = true; // has its own bend below; don't let prepare() replace this shader
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms, { uBend: BEND, uHill: HILL });
@@ -233,7 +234,7 @@ function grassField(count: number, len: number) {
   };
   const mesh = new THREE.Mesh(g, mat);
   mesh.frustumCulled = false;
-  mesh.receiveShadow = true;
+  mesh.receiveShadow = false; // shadow lookups on thousands of blades cost more than they show
   mesh.userData.noShadow = true;
   return { mesh, uniforms };
 }
@@ -250,15 +251,15 @@ const RaysShader = {
     void main(){
       vec4 base = texture2D(tDiffuse, vUv);
       if (uAmt <= 0.001) { gl_FragColor = base; return; }
-      vec2 dir = (uSun - vUv) / 20.0 * 0.85;
+      vec2 dir = (uSun - vUv) / 12.0 * 0.85;
       vec2 p = vUv; float acc = 0.0, w = 1.0;
-      for (int i = 0; i < 20; i++) {
+      for (int i = 0; i < 12; i++) {
         p += dir;
         vec3 c = texture2D(tDiffuse, clamp(p, 0.0, 1.0)).rgb;
         acc += smoothstep(0.9, 1.0, dot(c, vec3(0.33))) * w;
-        w *= 0.93;
+        w *= 0.89;
       }
-      acc /= 9.0;
+      acc /= 6.0;
       vec2 dd = (vUv - uSun) * vec2(uAspect, 1.0);
       float glow = exp(-dot(dd, dd) * 7.0);
       base.rgb += vec3(1.0, 0.72, 0.42) * (acc * 0.16 + glow * 0.05) * uAmt * (1.0 - smoothstep(0.55, 0.95, dot(base.rgb, vec3(0.33))));
@@ -475,7 +476,7 @@ export class World {
     const aniso = Math.min(this.renderer.capabilities.getMaxAnisotropy(), MOBILE ? 4 : 8);
     for (const t of [this.roadTex, this.sideTex, this.kerbTex]) t.anisotropy = aniso;
     // Roadside grass.
-    this.grass = grassField(MOBILE ? 4200 : 8500, 230);
+    this.grass = grassField(MOBILE ? 2800 : 7000, 230);
     s.add(this.grass.mesh);
 
     // Chequered start line (scrolls away once the run begins).
@@ -762,13 +763,22 @@ export class World {
       g.add(basket);
       const col = pick(fruits);
       for (let k = 0; k < 4; k++) {
-        const f = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 1), new THREE.MeshStandardMaterial({ color: col, roughness: 0.7 }));
+        const f = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 1), this.colMat(col, 0.7));
         f.position.set(basket.position.x + rand(-0.2, 0.2), 1.62 + rand(0, 0.12), z + rand(-0.2, 0.2));
         g.add(f);
       }
     }
     g.position.x = side * (ROAD_W / 2 + 2.2);
-    return g;
+    return bake(g) as THREE.Group;
+  }
+
+  /** Shared plain-colour materials, so props of the same colour can be merged and batched. */
+  private colCache = new Map<string, THREE.MeshStandardMaterial>();
+  private colMat(color: number | string, roughness: number) {
+    const k = `${color}|${roughness}`;
+    let m = this.colCache.get(k);
+    if (!m) this.colCache.set(k, (m = new THREE.MeshStandardMaterial({ color, roughness })));
+    return m;
   }
 
   /** A trail between two linked places: coins flowing along an arc (good) or purple mist (a trap). */
@@ -906,7 +916,10 @@ export class World {
   private updateJourney(move: number, t: number) {
     this.travelled += move;
     if (this.plannedLevels * DISTRICT_LEN - this.travelled < 400) this.planLevel();
-    while (this.plan.length && this.plan[0].at - this.travelled < 175) {
+    // Build at most one set piece per frame (unless one is already close), so a cluster of
+    // landmarks never lands in a single frame.
+    let budget = 1;
+    while (this.plan.length && this.plan[0].at - this.travelled < 175 && (budget-- > 0 || this.plan[0].at - this.travelled < 110)) {
       const p = this.plan.shift()!;
       const made = p.make();
       prepare(made.obj);
@@ -963,10 +976,10 @@ export class World {
   private qTimer = 0;
   private baseRatio = Math.min(window.devicePixelRatio, MOBILE ? 1.5 : 2);
   adapt(dt: number) {
-    this.ftAvg += (dt * 1000 - this.ftAvg) * 0.05;
+    this.ftAvg += (Math.min(dt * 1000, 100) - this.ftAvg) * 0.08;
     this.qTimer += dt;
-    if (this.qTimer < 2) return;
-    if (this.ftAvg > 24 && this.quality > 0) {
+    if (this.qTimer < 1.2) return;
+    if (this.ftAvg > 21 && this.quality > 0) {
       this.quality--;
       this.qTimer = 0;
       this.applyQuality();
@@ -982,13 +995,58 @@ export class World {
     this.renderer.setPixelRatio(ratio);
     this.composer.setPixelRatio(ratio);
     this.bloom.enabled = q >= 3;
-    this.rays.enabled = q >= 3;
+    this.rays.enabled = q >= 4; // phones start at 3, so shafts only appear if there's headroom
     this.speedPass.enabled = q >= 2;
-    this.renderer.shadowMap.enabled = q >= 1;
-    this.grass.mesh.visible = q >= 2;
+    // Never switch shadows off outright: that recompiles every shader mid-run (a visible hitch).
+    // At the lowest tier they just stop re-rendering.
+    this.renderer.shadowMap.autoUpdate = q >= 1;
+    this.grass.mesh.visible = q >= (MOBILE ? 3 : 2);
     this.grade.uniforms.uRich.value = q >= 1 ? 1 : 0.5;
     this.renderer.shadowMap.needsUpdate = true;
     this.resize(window.innerWidth, window.innerHeight);
+  }
+
+  /**
+   * Warm-up: build one of everything the run can show (landmarks, models, gates, pickups), and have
+   * the GPU compile its shaders and upload its textures now, behind the menu. Without this the first
+   * casino, bus or SIP tower to appear freezes the run for a moment while the GPU catches up.
+   */
+  async warmup() {
+    const g = new THREE.Group();
+    g.position.set(0, 0, -25);
+    const add = (o: THREE.Object3D | null | undefined) => o && g.add(o);
+    const kinds: LandmarkKind[] = ['casino', 'lottery', 'mall', 'bank', 'atm', 'loans', 'exchange', 'etf', 'gold', 'sipTower', 'crypto', 'busStop', 'cafe'];
+    for (const k of kinds) {
+      try {
+        add(buildLandmark(k, 1).group);
+      } catch {
+        /* a landmark that can't build here just warms later */
+      }
+    }
+    for (const n of Object.keys(MODEL_HEIGHT) as ModelName[]) add(model(n));
+    for (const k of ['coin', 'gate', 'sale', 'fee', 'scooter', 'magnet', 'shield', 'sip', 'chasm'] as Ent['kind'][]) {
+      try {
+        add(this.make(k, 0, 'WARM'));
+      } catch {
+        /* ditto */
+      }
+    }
+    add(districtGate(0, ROAD_W));
+    prepare(g);
+    this.scene.add(g);
+    g.traverse((o) => {
+      const mats = (o as THREE.Mesh).material;
+      if (!mats) return;
+      for (const m of Array.isArray(mats) ? mats : [mats])
+        for (const v of Object.values(m)) if (v instanceof THREE.Texture) this.renderer.initTexture(v);
+    });
+    try {
+      await this.renderer.compileAsync(this.scene, this.camera);
+    } catch {
+      /* older drivers: the render below still compiles everything */
+    }
+    this.composer.render();
+    this.scene.remove(g);
   }
 
   resize(w: number, h: number) {
@@ -1040,7 +1098,7 @@ export class World {
         rail.position.set(face - side * 0.88, y + 0.4, bz);
         g.add(rail);
         if (Math.random() < 0.5) {
-          const clothes = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.5, 0.5), new THREE.MeshStandardMaterial({ color: pick([0xe23c3c, 0x2f6fd6, 0xffc83d, 0xd946ef]) }));
+          const clothes = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.5, 0.5), this.colMat(pick([0xe23c3c, 0x2f6fd6, 0xffc83d, 0xd946ef]), 1));
           clothes.position.set(face - side * 0.9, y + 0.55, bz + rand(-0.5, 0.5));
           g.add(clothes);
         }
@@ -1061,14 +1119,14 @@ export class World {
       g.add(table);
       const fruit = [0xff5a3c, 0xffb627, 0x8bc34a, 0xff8f3d, 0xffe066];
       for (let i = 0; i < 9; i++) {
-        const f = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 6), new THREE.MeshStandardMaterial({ color: pick(fruit), roughness: 0.6 }));
+        const f = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 6), this.colMat(pick(fruit), 0.6));
         f.position.set(table.position.x + rand(-0.4, 0.4), 1.15, table.position.z + rand(-1.1, 1.1));
         g.add(f);
       }
     }
     // Shop front: awning and a sign.
     const awningColor = pick([0xe23c3c, 0x1f9a63, 0x2f6fd6, 0xf28c28, 0x8b5cf6]);
-    const awning = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, d * 0.86), new THREE.MeshStandardMaterial({ color: awningColor, roughness: 0.7 }));
+    const awning = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, d * 0.86), this.colMat(awningColor, 0.7));
     awning.position.set(-side * (w / 2 + 0.75), 2.75, 0);
     awning.rotation.z = side * 0.9;
     g.add(awning);
@@ -1083,9 +1141,9 @@ export class World {
       tank.position.set(rand(-w / 4, w / 4), h + 0.65, rand(-1.5, 1.5));
       g.add(tank);
     }
-    g.position.x = side * (ROAD_W / 2 + 5 + w / 2) + (side > 0 ? 0 : 0);
+    g.position.x = side * (ROAD_W / 2 + 5 + w / 2);
     g.userData.side = side;
-    return g;
+    return bake(g) as THREE.Group;
   }
 
   private lamp(side: number): THREE.Group {

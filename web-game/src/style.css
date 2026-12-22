@@ -356,3 +356,23 @@ kbd { font: 400 12px Bungee, sans-serif; border: 2px solid #154b53; border-radiu
 .lesson > span { font-size: 14px; color: #475569; }
 @keyframes lessonIn { from { transform: translateY(-12px) scale(.96); opacity: 0; } }
 @keyframes chainIn { from { transform: translateY(6px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* ---- Phones: compact, light popups that never cover the lanes ahead ---- */
+@media (pointer: coarse) and (max-width: 600px) {
+  .spot { bottom: calc(env(safe-area-inset-bottom) + 84px); padding: 8px 12px; gap: 2px; border-width: 2px; border-radius: 14px; font-size: 13px; box-shadow: 0 4px 12px rgba(0,0,0,.18); }
+  .spot b { font-size: 17px; line-height: 1.1; }
+  .spot #spot-line { display: none; }
+  .spot .badge { font-size: 10px; padding: 2px 8px; }
+  .spot-foot { margin-top: 0; font-size: 11px; }
+  .spot-foot button { font-size: 12px; }
+  .lesson { top: calc(env(safe-area-inset-top) + 150px); padding: 8px 10px; gap: 5px; border-width: 2px; border-radius: 14px; box-shadow: 0 4px 12px rgba(0,0,0,.18); }
+  .lesson b { font-size: 16px; line-height: 1.1; }
+  .lesson > span { display: none; }
+  .lesson .chain { gap: 4px; }
+  .lesson .chain span { padding: 4px 7px; font-size: 12px; border-radius: 9px; }
+  .toast { font-size: 22px; top: 52%; text-shadow: 0 2px 0 #fff; }
+  .big-banner { font-size: 34px; top: 30%; text-shadow: 3px 3px 0 #154b53; }
+  .big-banner small { font-size: 13px; }
+  .hint { font-size: 13px; padding: 7px 12px; bottom: calc(env(safe-area-inset-bottom) + 92px); }
+  .jump-warn, .danger { animation: none; font-size: 12px; padding: 4px 10px; }
+}

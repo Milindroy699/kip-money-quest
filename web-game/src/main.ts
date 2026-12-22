@@ -43,8 +43,14 @@ initAnalytics();
 // The 3D props load first (they count toward the loader bar), then the world is built with them.
 // Wait at most ~2.5 s for the 3D props: anything not ready yet uses its painted cut-out, and
 // later scenery picks the models up as they arrive.
-await Promise.race([loadModels(), new Promise((r) => window.setTimeout(r, 2500))]);
+const modelsLoad = loadModels();
+await Promise.race([modelsLoad, new Promise((r) => window.setTimeout(r, 2500))]);
 const world = new World(canvas);
+(window as unknown as { __world: World }).__world = world; // for perf checks in devtools
+// Compile every shader and upload every texture up front (and again once late models arrive),
+// so nothing new stalls the GPU mid-run.
+await world.warmup();
+void modelsLoad.then(() => world.warmup());
 
 // ---- Track: today's, or a friend's challenge -------------------------------------------
 const params = new URLSearchParams(location.search);
@@ -105,6 +111,8 @@ musicToggle.addEventListener('click', toggleMute);
 const hud = $('hud');
 const startPanel = $('start');
 const endPanel = $('end');
+/** Phones get fewer, lighter popups: the road is the screen. */
+const phone = () => matchMedia('(pointer: coarse) and (max-width: 600px)').matches;
 const toastEl = $('toast');
 const hintEl = $('hint');
 let toastTimer = 0;
@@ -130,6 +138,8 @@ let attract: State | null = null;
 let lastRun = { level: 1, outcome: 'none' };
 let runT = 0;
 let hintStep = 0;
+/** Returning players already know the controls: no coaching hints after the walkthrough's done. */
+let hintsOff = false;
 
 // ---- Story opening (first play, or "Watch the story") ---------------------------------------
 const storyEl = $('story');
@@ -262,6 +272,11 @@ function start() {
   game = createGame(seed, firstTime && (!demo || params.has('walk')));
   runT = 0;
   hintStep = 0;
+  try {
+    hintsOff = localStorage.getItem('btm-walkthrough') === 'done';
+  } catch {
+    hintsOff = false;
+  }
   startPanel.classList.add('hidden');
   endPanel.classList.add('hidden');
   hud.classList.remove('hidden');
@@ -352,7 +367,7 @@ function handleEvents(s: State) {
         break;
       case 'combo':
         play('correct', 0.9);
-        banner(`${e.amount}X`, e.amount === 3 ? 'COIN STREAK!' : 'COMBO!');
+        if (e.amount === 3 || !phone()) banner(`${e.amount}X`, e.amount === 3 ? 'COIN STREAK!' : 'COMBO!');
         break;
       case 'leap':
         music.sting();
@@ -424,7 +439,7 @@ const HINTS: [number, string][] = [
   [24, 'Save enough to clear the Emergency Fund Jump!'],
 ];
 function hints(t: number) {
-  if (game?.walkthrough || game?.spot) return;
+  if (game?.walkthrough || game?.spot || hintsOff) return;
   if (hintStep < HINTS.length && t >= HINTS[hintStep][0]) {
     hintEl.textContent = HINTS[hintStep][1];
     hintEl.classList.remove('hidden');
@@ -523,7 +538,7 @@ function showSpot(s: State) {
   $('spot-line').textContent = info.line;
   $('spot-move').textContent = `👉 ${info.move}`;
   clearTimeout(spotTimer);
-  spotTimer = window.setTimeout(() => hideSpot(true), 3600);
+  spotTimer = window.setTimeout(() => hideSpot(true), phone() ? 3000 : 3600);
 }
 function hideSpot(release: boolean) {
   clearTimeout(spotTimer);
