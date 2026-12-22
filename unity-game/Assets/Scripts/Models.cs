@@ -31,7 +31,7 @@ namespace Kip
             Object.DontDestroyOnLoad(shelf.gameObject);
             await LoadManifest();
             var jobs = new List<Task>();
-            foreach (var n in Height.Keys) jobs.Add(Load(n, curved));
+            foreach (var n in Height.Keys) jobs.Add(SafeLoad(n, curved));
             await Task.WhenAll(jobs);
         }
 
@@ -70,6 +70,12 @@ namespace Kip
             int e = c;
             while (e < block.Length && "0123456789.-eE ".IndexOf(block[e]) >= 0) e++;
             return float.TryParse(block.Substring(c, e - c).Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : (float?)null;
+        }
+
+        static async Task SafeLoad(string n, Shader curved)
+        {
+            try { await Load(n, curved); }
+            catch (System.Exception e) { Debug.LogWarning($"[models] {n}: {e.Message}"); }
         }
 
         static async Task Load(string n, Shader curved)

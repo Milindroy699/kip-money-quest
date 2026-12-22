@@ -371,6 +371,33 @@ namespace Kip
             }
         }
 
+        /// <summary>Demo mode: steer toward coins and gates, away from obstacles, jump FEE bars (as the web game).</summary>
+        public static void Autopilot(State s)
+        {
+            if (s.over) return;
+            float Value(int l)
+            {
+                float v = l == s.lane ? 0.5f : 0;
+                foreach (var e in s.ents)
+                {
+                    if (e.done || e.z <= 0 || e.z >= 22 || e.lane != l) continue;
+                    float near = 1 / (1 + e.z * 0.15f);
+                    if (e.kind == Kind.Coin) v += near;
+                    else if (e.kind == Kind.Gate) v += (s.pocket > 0 ? 6 : 1) * near;
+                    else if (e.kind == Kind.Fee) v -= 0.5f * near;
+                    else v -= 12 * near;
+                }
+                return v;
+            }
+            int best = s.lane;
+            foreach (int l in new[] { -1, 0, 1 }) if (Value(l) > Value(best)) best = l;
+            bool settled = Math.Abs(s.laneX - s.lane) < 0.2f;
+            if (best < s.lane && settled) Input(s, "left");
+            else if (best > s.lane && settled) Input(s, "right");
+            foreach (var e in s.ents)
+                if (!e.done && e.lane == s.lane && e.z < 4.5f && e.z > 1.5f && (e.kind == Kind.Fee || (e.kind == Kind.Scooter && JUMPABLE.Contains(VEHICLES[e.variant % VEHICLES.Length])))) { Input(s, "jump"); break; }
+        }
+
         static bool Blocking(State s, Ent e, int lane, float from, float to)
         {
             foreach (var o in s.ents)

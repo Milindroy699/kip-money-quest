@@ -34,10 +34,13 @@ namespace Kip
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.iOS, AppId);
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.Portrait;
             PlayerSettings.colorSpace = ColorSpace.Linear;
-            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
+            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel25;
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.iOS.targetOSVersionString = "15.0";
+            // Same Apple team as the Kip: Money Quest app, with automatic signing.
+            PlayerSettings.iOS.appleDeveloperTeamID = "PUXF34ZNNT";
+            PlayerSettings.iOS.appleEnableAutomaticSigning = true;
 
             // The game uses the classic Input class for swipes: allow both input systems.
             var ps = Unsupported.GetSerializedAssetInterfaceSingleton("PlayerSettings");
@@ -74,8 +77,22 @@ namespace Kip
         public static void BuildAndroid()
         {
             Setup();
+            // Use the JDK, SDK, NDK and Gradle that Unity installed alongside the editor.
+            foreach (var k in new[] { "JdkUseEmbedded", "SdkUseEmbedded", "NdkUseEmbedded", "GradleUseEmbedded" }) EditorPrefs.SetBool(k, true);
+            string players = Path.Combine(Path.GetDirectoryName(EditorApplication.applicationPath), "PlaybackEngines/AndroidPlayer");
+            EditorPrefs.SetString("JdkPath", Path.Combine(players, "OpenJDK"));
+            EditorPrefs.SetString("AndroidSdkRoot", Path.Combine(players, "SDK"));
+            EditorPrefs.SetString("AndroidNdkRootR27", Path.Combine(players, "NDK"));
             Directory.CreateDirectory("Builds/Android");
             Report(BuildPipeline.BuildPlayer(new[] { ScenePath }, "Builds/Android/BeatTheMelt.apk", BuildTarget.Android, BuildOptions.None));
+        }
+
+        /// <summary>A Mac build for quick checks on this computer (not shipped).</summary>
+        public static void BuildMac()
+        {
+            Setup();
+            Directory.CreateDirectory("Builds/Mac");
+            Report(BuildPipeline.BuildPlayer(new[] { ScenePath }, "Builds/Mac/BeatTheMelt.app", BuildTarget.StandaloneOSX, BuildOptions.None));
         }
 
         [MenuItem("Kip/Build iOS (Xcode project)")]

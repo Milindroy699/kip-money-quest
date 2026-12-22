@@ -46,10 +46,23 @@ namespace Kip
         float shake;
         float travelled;
         float camX;
+        Material textMat;
+
+        // Test aids (command line): -autoplay plays itself; -shot <file.png> -shotAt <sec> saves a frame and quits.
+        bool autoplay;
+        string shotPath;
+        float shotAt = 8, runT;
+        static string Arg(string name)
+        {
+            var a = System.Environment.GetCommandLineArgs();
+            for (int i = 0; i < a.Length; i++) if (a[i] == name) return i + 1 < a.Length ? a[i + 1] : "";
+            return null;
+        }
 
         async void Start()
         {
             Application.targetFrameRate = 60;
+            Application.runInBackground = true;
             QualitySettings.vSyncCount = 0;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             curved = Resources.Load<Shader>("Shaders/Curved");
@@ -66,7 +79,13 @@ namespace Kip
             BuildStreet();
             BuildCharacters();
 
-            await Models.LoadAll(curved);
+            Debug.Log("[Kip] loading models");
+            // Never let a slow or failed model load block the game: play with whatever arrived.
+            var load = Models.LoadAll(curved);
+            float waitUntil = Time.realtimeSinceStartup + 12f;
+            while (!load.IsCompleted && Time.realtimeSinceStartup < waitUntil) await System.Threading.Tasks.Task.Yield();
+            if (load.IsFaulted) Debug.LogException(load.Exception);
+            Debug.Log($"[Kip] models ready: {load.IsCompleted}");
             AddModelProps();
 
             seed = Rules.DailySeed();
@@ -75,6 +94,10 @@ namespace Kip
             mode = Mode.Menu;
             hud.ShowMenu(true, PlayerPrefs.GetInt("best", 0));
             hud.onPlay = StartRun;
+            autoplay = Arg("-autoplay") != null;
+            shotPath = Arg("-shot");
+            if (float.TryParse(Arg("-shotAt") ?? "", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sa)) shotAt = sa;
+            if (autoplay) StartRun();
             hud.onBoost = () => { if (s != null && Rules.Burst(s)) { Play("correct", 0.7f); shake = 0.2f; } };
         }
 
@@ -328,7 +351,7 @@ namespace Kip
             shape.shapeType = ParticleSystemShapeType.Sphere;
             shape.radius = 0.3f;
             var r = ps.GetComponent<ParticleSystemRenderer>();
-            r.material = new Material(sprite) { mainTexture = Tex(32, 32, (x, y) =>
+            r.material = new Material(Resources.Load<Shader>("Shaders/Particle")) { mainTexture = Tex(32, 32, (x, y) =>
             {
                 float d = Vector2.Distance(new Vector2(x, y), new Vector2(15.5f, 15.5f)) / 16f;
                 return new Color(1, 1, 1, Mathf.Clamp01(1 - d * d));
@@ -394,7 +417,7 @@ namespace Kip
                     glow.transform.localPosition = new Vector3(0, 1.5f, 0);
                     glow.transform.localScale = new Vector3(2.1f, 3f, 1);
                     glow.GetComponent<Renderer>().sharedMaterial = new Material(sprite) { color = new Color(0.36f, 0.95f, 0.66f, 0.28f) };
-                    Label(t, "INVEST", new Vector3(0, 3.35f, -0.12f), 0.16f, Color.white);
+                    Label(t, "INVEST", new Vector3(0, 3.35f, -0.12f), 0.075f, Color.white);
                     break;
                 }
                 case Kind.Sale:
@@ -404,7 +427,7 @@ namespace Kip
                     Prim(PrimitiveType.Cube, t, new Vector3(-1.05f, 1.45f, 0), new Vector3(0.08f, 1.9f, 0.08f), Mat("dark", new Color(0.17f, 0.17f, 0.2f)));
                     Prim(PrimitiveType.Cube, t, new Vector3(1.05f, 1.45f, 0), new Vector3(0.08f, 1.9f, 0.08f), Mat("dark", new Color(0.17f, 0.17f, 0.2f)));
                     Prim(PrimitiveType.Cube, t, new Vector3(0, 1.8f, -0.7f), new Vector3(2.0f, 0.55f, 0.06f), Mat("red", Color.red));
-                    Label(t, "SALE 70% OFF", new Vector3(0, 1.8f, -0.75f), 0.08f, new Color(1f, 0.95f, 0.42f));
+                    Label(t, "SALE 70% OFF", new Vector3(0, 1.8f, -0.75f), 0.03f, new Color(1f, 0.95f, 0.42f));
                     break;
                 }
                 case Kind.Fee:
@@ -414,7 +437,7 @@ namespace Kip
                     Prim(PrimitiveType.Cube, t, new Vector3(1.1f, 0.45f, 0), new Vector3(0.12f, 0.9f, 0.12f), Mat("dark", new Color(0.17f, 0.17f, 0.2f)));
                     Prim(PrimitiveType.Cube, t, new Vector3(0, 0.75f, 0), new Vector3(2.3f, 0.22f, 0.1f), Mat("fee", Color.white, 0.1f, stripes));
                     Prim(PrimitiveType.Cube, t, new Vector3(0, 1.25f, 0), new Vector3(0.9f, 0.4f, 0.06f), Mat("white", Color.white, 0.2f));
-                    Label(t, "FEE", new Vector3(0, 1.25f, -0.05f), 0.08f, new Color(0.89f, 0.24f, 0.24f));
+                    Label(t, "FEE", new Vector3(0, 1.25f, -0.05f), 0.045f, new Color(0.89f, 0.24f, 0.24f));
                     break;
                 }
                 case Kind.Magnet:
@@ -424,7 +447,7 @@ namespace Kip
                     var col = e.kind == Kind.Magnet ? new Color(0.9f, 0.25f, 0.25f) : e.kind == Kind.Shield ? new Color(0.2f, 0.45f, 0.85f) : new Color(0.06f, 0.46f, 0.43f);
                     var orb = Prim(PrimitiveType.Sphere, t, new Vector3(0, 1.2f, 0), Vector3.one * 0.8f, Mat("b" + e.kind, col, 0.45f));
                     orb.name = "spin";
-                    Label(t, e.kind == Kind.Magnet ? "MAGNET" : e.kind == Kind.Shield ? "FD SHIELD" : "SIP", new Vector3(0, 2.0f, 0), 0.06f, Color.white);
+                    Label(t, e.kind == Kind.Magnet ? "MAGNET" : e.kind == Kind.Shield ? "FD SHIELD" : "SIP", new Vector3(0, 2.0f, 0), 0.035f, Color.white);
                     break;
                 }
                 case Kind.Scooter:
@@ -442,7 +465,7 @@ namespace Kip
                     var warn = Tex(64, 8, (x, y) => ((x + y) / 8) % 2 == 0 ? new Color(0.95f, 0.76f, 0.19f) : new Color(0.12f, 0.13f, 0.16f));
                     Prim(PrimitiveType.Cube, t, new Vector3(-ROAD_W / 2 - 1, 0.6f, 0.4f), new Vector3(3, 0.3f, 0.15f), Mat("warn", Color.white, 0.1f, warn));
                     Prim(PrimitiveType.Cube, t, new Vector3(ROAD_W / 2 + 1, 0.6f, 0.4f), new Vector3(3, 0.3f, 0.15f), Mat("warn", Color.white, 0.1f, warn));
-                    Label(t, "EMERGENCY FUND JUMP", new Vector3(0, 4.2f, 0.5f), 0.12f, new Color(1f, 0.95f, 0.8f));
+                    Label(t, "EMERGENCY FUND JUMP", new Vector3(0, 4.2f, 0.5f), 0.07f, new Color(1f, 0.95f, 0.8f));
                     break;
                 }
             }
@@ -463,7 +486,8 @@ namespace Kip
             tm.alignment = TextAlignment.Center;
             tm.fontStyle = FontStyle.Bold;
             tm.color = c;
-            go.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+            if (textMat == null) textMat = new Material(Resources.Load<Shader>("Shaders/Text")) { mainTexture = font.material.mainTexture };
+            go.GetComponent<MeshRenderer>().sharedMaterial = textMat;
         }
 
         void Release(int id, GameObject g)
@@ -496,6 +520,7 @@ namespace Kip
             if (mode == Mode.Playing)
             {
                 HandleInput();
+                if (autoplay) Rules.Autopilot(s);
                 float before = s.distance;
                 Rules.Step(s, dt);
                 move = s.distance - before;
@@ -509,7 +534,16 @@ namespace Kip
             Characters(t, dt);
             CameraFollow(dt);
             if (s != null) hud.Update(s, dt);
+            runT += Time.deltaTime;
+            if (!string.IsNullOrEmpty(shotPath) && runT >= shotAt && mode != Mode.Loading)
+            {
+                ScreenCapture.CaptureScreenshot(shotPath);
+                shotPath = null;
+                Invoke(nameof(Quit), 1f);
+            }
         }
+
+        void Quit() => Application.Quit();
 
         void Scroll(float move, float t)
         {
