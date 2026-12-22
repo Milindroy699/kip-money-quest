@@ -202,7 +202,7 @@ function grassField(count: number, len: number) {
   for (let i = 0; i < count; i++) {
     const side = i % 2 ? 1 : -1;
     // Dense along the pavement edge, thinning out behind (mostly hidden by buildings anyway).
-    const d = Math.pow(Math.random(), 1.6) * 9;
+    const d = Math.pow(Math.random(), 2.4) * 8;
     off.set([side * (ROAD_W / 2 + 5.15 + d), Math.random() * len, 0.6 + Math.random() * 0.4, Math.random() * 6.28], i * 4);
     const f = Math.random() < 0.06 ? flowers[(Math.random() * 4) | 0] : null;
     const v = 0.85 + Math.random() * 0.3;
@@ -238,6 +238,34 @@ function grassField(count: number, len: number) {
   return { mesh, uniforms };
 }
 
+/**
+ * Sun shafts: bright pixels smeared toward the sun's place on screen, added back in warm gold.
+ * Cheap (one pass, 20 taps) and only where the frame is bright, so it reads as golden-hour air.
+ */
+const RaysShader = {
+  uniforms: { tDiffuse: { value: null }, uSun: { value: new THREE.Vector2(0.5, 0.8) }, uAmt: { value: 0 }, uAspect: { value: 1 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform vec2 uSun; uniform float uAmt; uniform float uAspect; varying vec2 vUv;
+    void main(){
+      vec4 base = texture2D(tDiffuse, vUv);
+      if (uAmt <= 0.001) { gl_FragColor = base; return; }
+      vec2 dir = (uSun - vUv) / 20.0 * 0.85;
+      vec2 p = vUv; float acc = 0.0, w = 1.0;
+      for (int i = 0; i < 20; i++) {
+        p += dir;
+        vec3 c = texture2D(tDiffuse, clamp(p, 0.0, 1.0)).rgb;
+        acc += smoothstep(0.9, 1.0, dot(c, vec3(0.33))) * w;
+        w *= 0.93;
+      }
+      acc /= 9.0;
+      vec2 dd = (vUv - uSun) * vec2(uAspect, 1.0);
+      float glow = exp(-dot(dd, dd) * 7.0);
+      base.rgb += vec3(1.0, 0.72, 0.42) * (acc * 0.16 + glow * 0.05) * uAmt * (1.0 - smoothstep(0.55, 0.95, dot(base.rgb, vec3(0.33))));
+      gl_FragColor = base;
+    }`,
+};
+
 export class World {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
@@ -261,6 +289,8 @@ export class World {
   private composer!: EffectComposer;
   private bloom!: UnrealBloomPass;
   private grade!: ShaderPass;
+  private rays!: ShaderPass;
+  private sunV = new THREE.Vector3();
   private speedPass!: ShaderPass;
   private petals!: THREE.Points;
   private clouds: THREE.Mesh[] = [];
@@ -445,7 +475,7 @@ export class World {
     const aniso = Math.min(this.renderer.capabilities.getMaxAnisotropy(), MOBILE ? 4 : 8);
     for (const t of [this.roadTex, this.sideTex, this.kerbTex]) t.anisotropy = aniso;
     // Roadside grass.
-    this.grass = grassField(MOBILE ? 2600 : 5200, 230);
+    this.grass = grassField(MOBILE ? 4200 : 8500, 230);
     s.add(this.grass.mesh);
 
     // Chequered start line (scrolls away once the run begins).
@@ -614,6 +644,8 @@ export class World {
     this.composer.addPass(this.bloom);
     this.speedPass = new ShaderPass(SpeedShader);
     this.composer.addPass(this.speedPass);
+    this.rays = new ShaderPass(RaysShader);
+    this.composer.addPass(this.rays);
     this.grade = new ShaderPass(GradeShader);
     this.composer.addPass(this.grade);
     this.composer.addPass(new OutputPass());
@@ -950,6 +982,7 @@ export class World {
     this.renderer.setPixelRatio(ratio);
     this.composer.setPixelRatio(ratio);
     this.bloom.enabled = q >= 3;
+    this.rays.enabled = q >= 3;
     this.speedPass.enabled = q >= 2;
     this.renderer.shadowMap.enabled = q >= 1;
     this.grass.mesh.visible = q >= 2;
@@ -1544,6 +1577,13 @@ export class World {
   private draw(t: number) {
     this.adapt(this.lastDt);
     this.grade.uniforms.uTime.value = t % 10;
+    // Sun shafts follow the sun's spot on screen; fade out when it's behind or far off-frame.
+    this.sunV.copy(SUN_DIR).multiplyScalar(300).add(this.camera.position).project(this.camera);
+    const ru = this.rays.uniforms;
+    ru.uSun.value.set(this.sunV.x * 0.5 + 0.5, this.sunV.y * 0.5 + 0.5);
+    ru.uAspect.value = this.camera.aspect;
+    const off = Math.max(Math.abs(this.sunV.x), Math.abs(this.sunV.y));
+    ru.uAmt.value = (this.camera.aspect < 0.8 ? 0.55 : 1) * (this.sunV.z < 1 ? 1 - THREE.MathUtils.smoothstep(off, 1.1, 1.8) : 0);
     this.grass.uniforms.uTime.value = t % 1000;
     this.composer.render();
   }
