@@ -63,3 +63,4 @@ unity-game/UserSettings/
 unity-game/Builds/
 unity-game/*.csproj
 unity-game/*.sln
+unity-game/.utmp/
