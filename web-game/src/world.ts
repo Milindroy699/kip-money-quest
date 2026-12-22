@@ -13,6 +13,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { type Ent, jumpHeight, jumpNeed, LANE_W, SPOTS, type State, VEHICLES } from './game';
 import { model, vehicle, type ModelName } from './models';
 import { buildLandmark, PAIRS, DISTRICT_LEN, DISTRICTS, districtGate, sign, standee, type LandmarkKind, type PropArt } from './landmarks';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 const SKY_TOP = '#5b3f8c';
@@ -102,6 +103,7 @@ class SheetSprite {
 const BEND = { value: new THREE.Vector2(0, 0.00055) };
 /** Rolling hills: x = height (m), y = distance travelled, z = wavelength (m). */
 const HILL = { value: new THREE.Vector3(0, 0, 70) };
+const CURVE_GLSL = '{ float zz = min(max(-mvPosition.z, 0.0), 220.0); mvPosition.x += uBend.x * zz * zz; mvPosition.y -= uBend.y * zz * zz; float k = 6.2831 / uHill.z; float hz = (zz - 7.4) * smoothstep(7.4, 20.0, zz); mvPosition.y += uHill.x * (sin((hz + uHill.y) * k) - sin(uHill.y * k)); gl_Position = projectionMatrix * mvPosition; }';
 function curve(m: THREE.Material) {
   if (m.userData.curved) return;
   m.userData.curved = true;
@@ -110,7 +112,7 @@ function curve(m: THREE.Material) {
     sh.uniforms.uHill = HILL;
     sh.vertexShader = 'uniform vec2 uBend; uniform vec3 uHill;\n' + sh.vertexShader.replace(
       '#include <project_vertex>',
-      '#include <project_vertex>\n{ float zz = min(max(-mvPosition.z, 0.0), 220.0); mvPosition.x += uBend.x * zz * zz; mvPosition.y -= uBend.y * zz * zz; float k = 6.2831 / uHill.z; float hz = (zz - 7.4) * smoothstep(7.4, 20.0, zz); mvPosition.y += uHill.x * (sin((hz + uHill.y) * k) - sin(uHill.y * k)); gl_Position = projectionMatrix * mvPosition; }',
+      '#include <project_vertex>\n' + CURVE_GLSL,
     );
   };
   m.needsUpdate = true;
@@ -144,26 +146,97 @@ const SpeedShader = {
 };
 
 const GradeShader = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uRich: { value: 1 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: `
-    uniform sampler2D tDiffuse; uniform float uTime; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uTime; uniform float uRich; varying vec2 vUv;
     float rnd(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
     void main(){
       vec4 c = texture2D(tDiffuse, vUv);
-      // Warm, slightly richer colour, like a printed poster.
-      float l = dot(c.rgb, vec3(0.299,0.587,0.114));
-      c.rgb = mix(vec3(l), c.rgb, 1.12);
-      c.rgb *= vec3(1.04, 1.0, 0.95);
-      c.rgb = (c.rgb - 0.5) * 1.05 + 0.5;
-      // Vignette.
-      vec2 d = vUv - 0.5;
-      c.rgb *= 1.0 - dot(d, d) * 0.55;
-      // Fine grain.
-      c.rgb += (rnd(vUv * 900.0 + uTime) - 0.5) * 0.025;
+      float l = dot(c.rgb, vec3(0.2126,0.7152,0.0722));
+      // Vibrance: lift dull colours more than already-saturated ones (keeps the clay pastels, avoids neon).
+      float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+      float sat = mx - mn;
+      c.rgb = mix(vec3(l), c.rgb, 1.0 + 0.22 * uRich * (1.0 - sat));
+      // Golden-hour split tone: warm highlights, soft plum shadows (the Melt's palette).
+      vec3 warm = vec3(1.06, 1.0, 0.9), plum = vec3(0.95, 0.9, 1.07);
+      c.rgb *= mix(plum, warm, smoothstep(0.15, 0.75, l));
+      // Gentle filmic S-curve, with lifted blacks so it stays soft and toy-like.
+      c.rgb = clamp(c.rgb, 0.0, 1.0);
+      c.rgb = mix(c.rgb, c.rgb * c.rgb * (3.0 - 2.0 * c.rgb), 0.28 * uRich);
+      c.rgb = c.rgb * 0.985 + 0.01;
+      // Warm glow from the sun side of the frame (top), then vignette.
+      c.rgb += vec3(0.025, 0.012, 0.0) * smoothstep(0.45, 1.0, vUv.y) * uRich;
+      vec2 d = (vUv - 0.5) * vec2(1.0, 1.15);
+      c.rgb *= 1.0 - smoothstep(0.18, 0.75, dot(d, d) * 1.6) * 0.32;
+      // Fine grain (also dithers away gradient banding in the sky).
+      c.rgb += (rnd(vUv * 900.0 + uTime) - 0.5) * 0.02;
       gl_FragColor = c;
     }`,
 };
+
+/**
+ * Roadside grass: thousands of little tufts in one instanced draw, swaying in the wind. They live
+ * in a fixed band and scroll in the shader (uScroll), so nothing is recycled on the CPU. The curved
+ * world bend is applied too, so they sit on the same horizon as everything else.
+ */
+function grassField(count: number, len: number) {
+  const blade = new THREE.BufferGeometry();
+  const pos: number[] = [], col: number[] = [];
+  const base = new THREE.Color(0x4f8a3c), tip = new THREE.Color(0xc9d97a);
+  for (let b = 0; b < 5; b++) {
+    const a = (b / 5) * Math.PI + Math.random() * 0.4, w = 0.05 + Math.random() * 0.03, h = 0.28 + Math.random() * 0.2;
+    const lean = (Math.random() - 0.5) * 0.18, ox = (Math.random() - 0.5) * 0.18, oz = (Math.random() - 0.5) * 0.18;
+    const cx = Math.cos(a) * w, cz = Math.sin(a) * w;
+    pos.push(ox - cx, 0, oz - cz, ox + cx, 0, oz + cz, ox + lean, h, oz + lean * 0.5);
+    col.push(base.r, base.g, base.b, base.r, base.g, base.b, tip.r, tip.g, tip.b);
+  }
+  blade.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  blade.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  // Normals straight up: grass lit like a soft lawn, not like flat cards.
+  blade.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  const g = new THREE.InstancedBufferGeometry().copy(blade as unknown as THREE.InstancedBufferGeometry);
+  g.instanceCount = count;
+  const off = new Float32Array(count * 4), tint = new Float32Array(count * 3);
+  const flowers = [new THREE.Color(0xf39a6b), new THREE.Color(0xf6c94c), new THREE.Color(0xf48fb1), new THREE.Color(0xfff4dc)];
+  for (let i = 0; i < count; i++) {
+    const side = i % 2 ? 1 : -1;
+    // Dense along the pavement edge, thinning out behind (mostly hidden by buildings anyway).
+    const d = Math.pow(Math.random(), 1.6) * 9;
+    off.set([side * (ROAD_W / 2 + 5.15 + d), Math.random() * len, 0.6 + Math.random() * 0.4, Math.random() * 6.28], i * 4);
+    const f = Math.random() < 0.06 ? flowers[(Math.random() * 4) | 0] : null;
+    const v = 0.85 + Math.random() * 0.3;
+    tint.set(f ? [f.r * 1.6, f.g * 1.6, f.b * 1.6] : [v, v * (0.95 + Math.random() * 0.1), v * 0.9], i * 3);
+  }
+  g.setAttribute('aOff', new THREE.InstancedBufferAttribute(off, 4));
+  g.setAttribute('aTint', new THREE.InstancedBufferAttribute(tint, 3));
+  const uniforms = { uScroll: { value: 0 }, uTime: { value: 0 }, uLen: { value: len } };
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
+  mat.userData.curved = true; // has its own bend below; don't let prepare() replace this shader
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uniforms, { uBend: BEND, uHill: HILL });
+    sh.vertexShader = 'uniform vec2 uBend; uniform vec3 uHill; uniform float uScroll; uniform float uTime; uniform float uLen; attribute vec4 aOff; attribute vec3 aTint; varying vec3 vTint;\n' + sh.vertexShader
+      .replace('#include <begin_vertex>', `
+        vec3 transformed = position;
+        float cr = cos(aOff.w), sr = sin(aOff.w);
+        transformed.xz = mat2(cr, -sr, sr, cr) * transformed.xz;
+        transformed *= aOff.z;
+        float zz0 = mod(aOff.y + uScroll, uLen) - (uLen - 16.0);
+        float hh = transformed.y * transformed.y;
+        float gust = sin(uTime * 1.7 + zz0 * 0.21 + aOff.x * 0.3) * 0.6 + sin(uTime * 3.1 + aOff.y) * 0.25;
+        transformed.x += gust * 0.35 * hh;
+        transformed.z += cos(uTime * 1.3 + aOff.y * 0.5) * 0.12 * hh;
+        transformed += vec3(aOff.x, 0.0, zz0);
+        vTint = aTint;`)
+      .replace('#include <project_vertex>', '#include <project_vertex>\n' + CURVE_GLSL);
+    sh.fragmentShader = 'varying vec3 vTint;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= vTint;');
+  };
+  const mesh = new THREE.Mesh(g, mat);
+  mesh.frustumCulled = false;
+  mesh.receiveShadow = true;
+  mesh.userData.noShadow = true;
+  return { mesh, uniforms };
+}
 
 export class World {
   renderer: THREE.WebGLRenderer;
@@ -196,6 +269,7 @@ export class World {
   private plan: { at: number; side?: number; make: () => { obj: THREE.Object3D; animate?: (t: number) => void; len: number; side: number } }[] = [];
   private travelled = 0;
   private kerbTex!: THREE.CanvasTexture;
+  private grass!: ReturnType<typeof grassField>;
   private startLine!: THREE.Mesh;
   private train!: THREE.Mesh;
   private halo = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.35, 40), new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.9, depthWrite: false }));
@@ -275,7 +349,16 @@ export class World {
     s.add(sky);
     s.fog = new THREE.Fog(FOG, 40, 165);
 
-    s.add(new THREE.HemisphereLight(0xfff0de, 0x8a6a72, 2.1));
+    s.add(new THREE.HemisphereLight(0xfff0de, 0x8a6a72, 1.6));
+    // Soft image-based light: gives the clay models gentle form and a warm sheen on rounded edges.
+    const pm = new THREE.PMREMGenerator(this.renderer);
+    s.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    s.environmentIntensity = 0.22;
+    pm.dispose();
+    // Warm fill from behind the camera, so Kip and the street fronts aren't flat against the low sun.
+    const fill = new THREE.DirectionalLight(0xffd9c2, 0.35);
+    fill.position.set(6, 8, 18);
+    s.add(fill);
     const sun = new THREE.DirectionalLight(0xffc48a, 2.6);
     sun.position.set(-14, 16, -22);
     sun.target.position.set(0, 0, -6);
@@ -292,6 +375,15 @@ export class World {
     this.roadTex = canvasTexture(512, 512, (g) => {
       g.fillStyle = '#6b6f78';
       g.fillRect(0, 0, 512, 512);
+      // Fine asphalt grain and two faint worn tyre tracks per lane: reads as a real surface, stays clean.
+      for (let i = 0; i < 9000; i++) {
+        const v = Math.random();
+        g.fillStyle = v < 0.5 ? 'rgba(40,42,50,0.10)' : 'rgba(170,172,180,0.10)';
+        g.fillRect(Math.random() * 512, Math.random() * 512, 1 + Math.random() * 2, 1 + Math.random() * 2);
+      }
+      const ln = 512 / (ROAD_W / LANE_W);
+      g.fillStyle = 'rgba(40,40,48,0.07)';
+      for (let k = -1; k <= 1; k++) for (const o of [-0.22, 0.22]) g.fillRect(256 + k * ln + o * ln - 9, 0, 18, 512);
       g.fillStyle = 'rgba(255,255,255,0.92)';
       const lane = 512 / (ROAD_W / LANE_W);
       for (const x of [256 - lane / 2, 256 + lane / 2]) for (let y = 0; y < 512; y += 128) g.fillRect(x - 5, y + 20, 10, 70);
@@ -349,6 +441,12 @@ export class World {
       kerb.receiveShadow = true;
       s.add(kerb);
     }
+    // Sharp lane lines and tiles far down the road (cheap, big win at grazing angles).
+    const aniso = Math.min(this.renderer.capabilities.getMaxAnisotropy(), MOBILE ? 4 : 8);
+    for (const t of [this.roadTex, this.sideTex, this.kerbTex]) t.anisotropy = aniso;
+    // Roadside grass.
+    this.grass = grassField(MOBILE ? 2600 : 5200, 230);
+    s.add(this.grass.mesh);
 
     // Chequered start line (scrolls away once the run begins).
     const checks = canvasTexture(256, 64, (g) => {
@@ -854,6 +952,8 @@ export class World {
     this.bloom.enabled = q >= 3;
     this.speedPass.enabled = q >= 2;
     this.renderer.shadowMap.enabled = q >= 1;
+    this.grass.mesh.visible = q >= 2;
+    this.grade.uniforms.uRich.value = q >= 1 ? 1 : 0.5;
     this.renderer.shadowMap.needsUpdate = true;
     this.resize(window.innerWidth, window.innerHeight);
   }
@@ -1272,6 +1372,7 @@ export class World {
     // Scroll the ground and recycle the street.
     this.roadTex.offset.y += move / 10;
     this.sideTex.offset.y += move / 4;
+    this.grass.uniforms.uScroll.value = (this.grass.uniforms.uScroll.value + move) % 230;
     for (const p of this.props) {
       p.position.z += move;
       if (p.position.z > 14) {
@@ -1443,6 +1544,7 @@ export class World {
   private draw(t: number) {
     this.adapt(this.lastDt);
     this.grade.uniforms.uTime.value = t % 10;
+    this.grass.uniforms.uTime.value = t % 1000;
     this.composer.render();
   }
 
@@ -1451,6 +1553,7 @@ export class World {
     const move = 8 * dt;
     this.roadTex.offset.y += move / 10;
     this.sideTex.offset.y += move / 4;
+    this.grass.uniforms.uScroll.value = (this.grass.uniforms.uScroll.value + move) % 230;
     for (const p of [...this.props, ...this.overhead]) {
       p.position.z += move;
       if (p.position.z > 14) p.position.z -= SIDE_COUNT * SEG;
