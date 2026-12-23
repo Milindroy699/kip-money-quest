@@ -304,9 +304,10 @@ function bushField(count: number, len: number) {
 
 /** Clears depth (to the far plane) over the jump's gap, painting the warm haze far below. */
 const HOLE_MAT = new THREE.ShaderMaterial({
-  uniforms: { uBend: BEND, uHill: HILL },
-  vertexShader: 'uniform vec2 uBend; uniform vec3 uHill; void main(){ vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); ' + CURVE_GLSL + ' }',
-  fragmentShader: 'void main(){ gl_FragColor = vec4(0.56, 0.47, 0.62, 1.0); gl_FragDepth = 1.0; }',
+  uniforms: { uBend: BEND, uHill: HILL, uFog: { value: new THREE.Color(FOG) } },
+  vertexShader: 'uniform vec2 uBend; uniform vec3 uHill; varying float vDist; void main(){ vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); vDist = -mvPosition.z; ' + CURVE_GLSL + ' }',
+  // Fogged like the world: far away the gap melts into the haze (no hard line on the horizon).
+  fragmentShader: 'uniform vec3 uFog; varying float vDist; void main(){ float f = smoothstep(30.0, 120.0, vDist); gl_FragColor = vec4(mix(vec3(0.56, 0.47, 0.62), uFog, f), 1.0); gl_FragDepth = 1.0; }',
   depthFunc: THREE.AlwaysDepth,
   depthWrite: true,
 });
@@ -360,6 +361,8 @@ export class World {
   intro = 1;
   private kipFront!: THREE.Sprite;
   private kipBackW = 1;
+  /** 0..1 whip-pan blur during the run-intro swing. */
+  private whip = 0;
   private composer!: EffectComposer;
   private bloom!: UnrealBloomPass;
   private grade!: ShaderPass;
@@ -808,14 +811,15 @@ export class World {
       for (let d = start + 80; d < start + 240; d += 7) for (const side of [-1, 1]) if (!taken(d, side)) at(d, () => ({ obj: this.bazaarStall(side), len: 6, side }));
     }
     // Overhead crossings you run under: a flyover and a ropeway, in free stretches of each level.
-    const free = (d: number) => !this.plan.some((p) => Math.abs(p.at - d) < 12) && !(di === 1 && d > start + 120 && d < start + 280);
+    // Only landmarks and other crossings block a spot (stalls and street life sit inside the pillars).
+    const free = (d: number) => !this.plan.some((p) => p.side !== undefined && Math.abs(p.at - d) < 14) && !(di === 1 && d > start + 120 && d < start + 280) && d > start + 45;
     const spot = (from: number) => {
       for (let d = from; d < start + DISTRICT_LEN - 60; d += 9) if (free(d)) return d;
       return -1;
     };
-    const fly = spot(start + (di === 0 ? 245 : 170));
+    const fly = spot(start + (di === 1 ? 290 : 265));
     if (fly > 0 && hasModel('overpass')) at(fly, () => ({ obj: model('overpass')!, len: 6, side: 3 }), 3);
-    const rope = spot(start + 320);
+    const rope = spot(start + (di === 1 ? 80 : 150));
     if (rope > 0 && hasModel('ropeway')) at(rope, () => this.ropeway(), 3);
     // Test aid: ?tunnel=1 puts the subway at the start of level 1.
     const tunnelHere = di === 1 || (li === 0 && TEST_TUNNEL);
@@ -837,12 +841,12 @@ export class World {
       g.add(c);
       cabins.push({ o: c, lane, off });
     }
-    const H = 11.5, SPAN = 12.5;
-    const cableY = (x: number) => H - 0.4 - (Math.abs(x) < SPAN ? 0.9 * (1 - (x / SPAN) ** 2) : -0.4 * ((Math.abs(x) - SPAN) / 47.5));
+    const H = 9.0, SPAN = 10.8, CAB = 3.8;
+    const cableY = (x: number) => H - 0.4 - (Math.abs(x) < SPAN ? 0.7 * (1 - (x / SPAN) ** 2) : -0.4 * ((Math.abs(x) - SPAN) / 49.2));
     const animate = (t: number) => {
       for (const c of cabins) {
         const x = ((((t * 2.6 * c.lane + c.off) % 120) + 120) % 120) - 60;
-        c.o.position.set(x, cableY(x) - 3.3, c.lane * -1.2);
+        c.o.position.set(x, cableY(x) - CAB, c.lane * -1.2);
         c.o.rotation.z = Math.sin(t * 1.3 + c.off) * 0.04;
       }
     };
@@ -1493,7 +1497,7 @@ export class World {
           // The broken flyover (blender/scripts/build_flyover.py): torn deck ends, rebar, a snapped
           // pillar and a little city 22 m below. A "hole" drawn right after the ground clears the
           // depth over the gap, so the city shows through the road instead of being hidden by it.
-          const hole = new THREE.Mesh(new THREE.PlaneGeometry(80, 11), HOLE_MAT);
+          const hole = new THREE.Mesh(new THREE.PlaneGeometry(34, 11), HOLE_MAT);
           hole.rotation.x = -Math.PI / 2;
           hole.position.set(0, 0.02, -5.5);
           hole.renderOrder = -1;
@@ -1770,8 +1774,11 @@ export class World {
       // Kip turns like a card: he narrows as the camera passes his side, then the other face
       // widens in, with a short cross-fade instead of a one-frame swap.
       const c = Math.cos(a);
-      const w = Math.max(0.18, Math.abs(c));
-      const blend = THREE.MathUtils.smoothstep(c, -0.18, 0.18); // 0 = front showing, 1 = back
+      const w = 1; // always full width: Kip never turns paper-thin
+      const blend = THREE.MathUtils.smoothstep(c, -0.12, 0.12); // 0 = front showing, 1 = back
+      // Whip pan: at the fastest point of the swing a burst of motion blur hides the swap.
+      this.whip = Math.exp(-((c / 0.32) ** 2));
+      this.speedPass.uniforms.uAmount.value = Math.max(this.speedPass.uniforms.uAmount.value, this.whip * 0.6);
       this.kipFront.visible = blend < 0.999;
       this.kip.sprite.visible = blend > 0.001;
       (this.kipFront.material as THREE.SpriteMaterial).opacity = 1 - blend;

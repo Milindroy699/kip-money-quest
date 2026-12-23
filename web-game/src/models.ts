@@ -11,7 +11,7 @@ export const MODEL_HEIGHT = {
   taxi: 1.65, car: 1.6, auto: 2.3, bus: 3.6, bike: 1.3, rider: 2.0, dog: 0.95,
   lamp: 5.6, signal: 4.6, planter: 1.3, planters: 1.0, chai_cart: 2.7, kiosk: 3.4, bus_stop: 3.2,
   tree_flower: 6.5, tree_palm: 8.5, tree_street: 7.5, tree_compact: 5.8, bank: 13, casino: 14,
-  flyover_break: 0, gate_bank: 4.32, fee_casino: 1.19, overpass: 0, ropeway: 0, gondola: 3.3,
+  flyover_break: 0, gate_bank: 4.32, fee_casino: 1.19, overpass: 0, ropeway: 0, gondola: 3.8,
 } as const;
 /** Set pieces built to the game's own layout in Blender: loaded at their real size and place. */
 const RAW = new Set<string>(['flyover_break', 'overpass', 'ropeway']);

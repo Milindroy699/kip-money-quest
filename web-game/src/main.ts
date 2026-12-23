@@ -85,40 +85,18 @@ try {
 const sfx: Record<string, HTMLAudioElement> = {};
 for (const k of ['coin', 'bank', 'hit', 'melt', 'celebrate', 'wrong', 'correct']) sfx[k] = new Audio(`${k}.mp3`);
 const music = new Music();
+(window as unknown as { __music: Music }).__music = music; // for audio checks in devtools
 const play = (k: string, vol = 1) => {
   if (muted) return;
   const a = sfx[k].cloneNode() as HTMLAudioElement;
   a.volume = vol;
   a.play().catch(() => {});
 };
-/** A synthesized whoosh (filtered noise sweep), panned to the side the vehicle passes on. */
-let actx: AudioContext | null = null;
-function whoosh(pan: number) {
-  if (muted) return;
-  try {
-    actx ??= new AudioContext();
-    const t0 = actx.currentTime, len = 0.42;
-    const buf = actx.createBuffer(1, Math.floor(actx.sampleRate * len), actx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.sin((Math.PI * i) / d.length) ** 2;
-    const src = actx.createBufferSource();
-    src.buffer = buf;
-    const f = actx.createBiquadFilter();
-    f.type = 'bandpass';
-    f.Q.value = 1.2;
-    f.frequency.setValueAtTime(500, t0);
-    f.frequency.exponentialRampToValueAtTime(2600, t0 + len * 0.45);
-    f.frequency.exponentialRampToValueAtTime(700, t0 + len);
-    const g = actx.createGain();
-    g.gain.value = 0.28;
-    const p = actx.createStereoPanner();
-    p.pan.value = pan;
-    src.connect(f).connect(g).connect(p).connect(actx.destination);
-    src.start();
-  } catch {
-    /* no Web Audio */
-  }
-}
+// iOS: wake the audio engine on any tap and when the tab comes back (it can be suspended/interrupted).
+for (const ev of ['pointerdown', 'touchend', 'keydown'] as const) window.addEventListener(ev, () => music.resume(), { capture: true, passive: true });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) music.resume();
+});
 /** Near misses: traffic passing in the next lane gets a whoosh and a little shake. */
 const lastZ = new Map<number, number>();
 let lastClose = 0;
@@ -130,7 +108,7 @@ function nearMisses(g: State) {
     if (prev === undefined || !(prev > 0.4 && e.z <= 0.4)) continue;
     const dl = Math.abs(e.lane - g.laneX);
     if (dl > 0.55 && dl < 1.45) {
-      whoosh(Math.sign(e.lane - g.laneX) * 0.7);
+      music.whoosh(Math.sign(e.lane - g.laneX) * 0.7);
       world.nudge(0.12);
       if (performance.now() - lastClose > 2500) {
         lastClose = performance.now();

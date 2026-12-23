@@ -78,16 +78,16 @@ if which == "overpass":
                 bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.32, depth=0.22, location=(wx, wy, z + 0.32), rotation=(math.pi / 2, 0, 0))
                 b._finish({"id": "wheel", "colour": "tyre"}, bpy.context.active_object, bevel_cm=4)
 else:
-    H = 11.5
+    H = 9.0
     for sx in (-1, 1):
-        cx = sx * 12.5
+        cx = sx * 10.8
         legs = [(cx + dx, dy) for dx in (-1.0, 1.0) for dy in (-1.0, 1.0)]
         tops = [(cx + dx * 0.45, dy * 0.45) for dx in (-1.0, 1.0) for dy in (-1.0, 1.0)]
         for (bx, by), (tx, ty) in zip(legs, tops):
             beam("leg", "steel", (bx, by, 0), (tx, ty, H), 0.13)
         # Cross-bracing on each face, every 2.5 m.
-        for k in range(6):
-            z0, z1 = k * 2.6, (k + 1) * 2.6
+        for k in range(4):
+            z0, z1 = k * 2.25, (k + 1) * 2.25
             f0, f1 = 1 - 0.55 * z0 / H, 1 - 0.55 * z1 / H
             for (ax, ay), (bx2, by2) in (((-1, -1), (1, -1)), ((1, -1), (1, 1)), ((1, 1), (-1, 1)), ((-1, 1), (-1, -1))):
                 beam("brace", "steel_dark", (cx + ax * f0, ay * f0, z0), (cx + bx2 * f1, by2 * f1, z1), 0.06)
@@ -101,7 +101,7 @@ else:
         pts = []
         for i in range(41):
             x = -60 + i * 3
-            sag = 0.9 * (1 - (x / 12.5) ** 2) if abs(x) < 12.5 else -0.4 * ((abs(x) - 12.5) / 47.5)
+            sag = 0.7 * (1 - (x / 10.8) ** 2) if abs(x) < 10.8 else -0.4 * ((abs(x) - 10.8) / 49.2)
             pts.append((x, sy, H - 0.4 - max(0, sag)))
         for p0, p1 in zip(pts, pts[1:]):
             beam("cable", "cable", p0, p1, 0.035)

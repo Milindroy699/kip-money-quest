@@ -106,6 +106,35 @@ export class Music {
     window.setTimeout(() => d?.stop(), 800);
   }
 
+  /** iOS can suspend or "interrupt" audio (calls, the story video, switching apps): wake it. */
+  resume() {
+    if (this.ctx && this.ctx.state !== 'running') void this.ctx.resume();
+  }
+
+  /** Near-miss whoosh, panned to the side the vehicle passes on (same audio engine: iOS-safe). */
+  whoosh(pan: number) {
+    if (!this.ctx || !this.playing) return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime, len = 0.42;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 1.2;
+    f.frequency.setValueAtTime(500, t0);
+    f.frequency.exponentialRampToValueAtTime(2600, t0 + len * 0.45);
+    f.frequency.exponentialRampToValueAtTime(700, t0 + len);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.4, t0 + len * 0.45);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+    const p = ctx.createStereoPanner();
+    p.pan.value = pan;
+    src.connect(f).connect(g).connect(p).connect(this.master);
+    src.start(t0);
+    src.stop(t0 + len + 0.05);
+  }
+
   /** A short rising whoosh + shimmer (boost, bank). */
   sting() {
     if (!this.ctx || !this.playing) return;
