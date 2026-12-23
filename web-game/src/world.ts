@@ -1166,7 +1166,12 @@ export class World {
     } catch {
       /* older drivers: the render below still compiles everything */
     }
+    // Render once with every post effect on (bloom, sun shafts, speed blur), so none of them
+    // compiles its shader mid-run when the quality governor switches it on later.
+    const was = [this.bloom.enabled, this.rays.enabled, this.speedPass.enabled];
+    this.bloom.enabled = this.rays.enabled = this.speedPass.enabled = true;
     this.composer.render();
+    [this.bloom.enabled, this.rays.enabled, this.speedPass.enabled] = was;
     this.scene.remove(g);
   }
 
@@ -1718,6 +1723,8 @@ export class World {
       if (e.kind === 'gate') {
         const glow = o.getObjectByName('glow') as THREE.Mesh;
         (glow.material as THREE.MeshBasicMaterial).opacity = e.done ? 0.6 : 0.22 + Math.sin(t * 6) * 0.08;
+        // Gone once Kip is through, before the (lower) camera passes it: no full-screen green wash.
+        glow.visible = e.z > -0.4;
       }
     }
     for (const [id, o] of this.ents) {

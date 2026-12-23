@@ -448,3 +448,7 @@ body.bursting #speedlines { opacity: .9; }
 .hud-btns { display: flex; gap: 8px; }
 .chip.sound { font-size: 16px; }
 .chip.sound.off { background: linear-gradient(180deg, #8a5a9e, #6b3f80); }
+
+/* Streak / level banners: thicker outline + a soft dark halo, readable over the bright sky. */
+.big-banner { -webkit-text-stroke: 5px #154b53; filter: drop-shadow(0 0 10px rgba(21,75,83,.55)); }
+.big-banner small { filter: none; }
