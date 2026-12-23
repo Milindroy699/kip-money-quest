@@ -1,0 +1,155 @@
+{
+ "name": "lamp",
+ "reference": "Bengaluru heritage street lamp: plinth, fluted pole, gold collars, lantern and cap; 5.6 m tall in the game",
+ "size": {
+  "length": 34,
+  "width": 34,
+  "height": 566
+ },
+ "palette": {
+  "teal": "#1f6670",
+  "teal_light": "#2e8f9a",
+  "gold": "#e0b24a",
+  "lamp": "#fff1b8",
+  "dark": "#2b2d33"
+ },
+ "parts": [
+  {
+   "id": "base",
+   "type": "box",
+   "s": [
+    2,
+    32
+   ],
+   "z": [
+    0,
+    42
+   ],
+   "w": 30,
+   "colour": "teal",
+   "attach": null,
+   "soft": 1,
+   "bevel": 5
+  },
+  {
+   "id": "base_ring",
+   "type": "box",
+   "s": [
+    5,
+    29
+   ],
+   "z": [
+    42,
+    54
+   ],
+   "w": 24,
+   "colour": "teal_light",
+   "attach": "base",
+   "bevel": 3
+  },
+  {
+   "id": "pole",
+   "type": "pole",
+   "s": 17,
+   "z": [
+    54,
+    470
+   ],
+   "r": 8.5,
+   "x": [
+    0
+   ],
+   "colour": "teal",
+   "attach": "base_ring"
+  },
+  {
+   "id": "collar_low",
+   "type": "pole",
+   "s": 17,
+   "z": [
+    150,
+    162
+   ],
+   "r": 11.5,
+   "x": [
+    0
+   ],
+   "colour": "gold",
+   "attach": "pole"
+  },
+  {
+   "id": "collar_top",
+   "type": "pole",
+   "s": 17,
+   "z": [
+    470,
+    484
+   ],
+   "r": 13,
+   "x": [
+    0
+   ],
+   "colour": "gold",
+   "attach": "pole"
+  },
+  {
+   "id": "lantern",
+   "type": "box",
+   "s": [
+    5,
+    29
+   ],
+   "z": [
+    484,
+    540
+   ],
+   "w": 24,
+   "colour": "lamp",
+   "attach": "collar_top",
+   "soft": 1,
+   "bevel": 4
+  },
+  {
+   "id": "frame",
+   "type": "box",
+   "s": [
+    4,
+    30
+   ],
+   "z": [
+    484,
+    490
+   ],
+   "w": 26,
+   "colour": "teal",
+   "attach": "lantern",
+   "bevel": 1.5
+  },
+  {
+   "id": "cap",
+   "type": "box",
+   "s": [
+    1,
+    33
+   ],
+   "z": [
+    540,
+    553
+   ],
+   "w": 32,
+   "colour": "teal",
+   "attach": "lantern",
+   "soft": 1,
+   "bevel": 4
+  },
+  {
+   "id": "finial",
+   "type": "sphere",
+   "s": 17,
+   "z": 559,
+   "r": 7,
+   "colour": "gold",
+   "attach": "cap"
+  }
+ ]
+}

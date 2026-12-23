@@ -1,0 +1,13 @@
+{
+ "name": "flyover_break",
+ "reference": "Game layout: road 8.8 m wide (3 lanes x 2.4 m + 1.6 m), pavements 5 m each side (deck 18.8 m wide). Near edge at y = 0 (where Kip launches), far edge at y = 11 m. Origin at road level; the city below sits 9 m down (a real flyover height).",
+ "units": "metres in build_flyover.py (this file holds the palette and the key numbers)",
+ "size": { "length": 0, "deck_width": 18.8, "road_width": 8.8, "gap": 11.0, "slab": 1.2, "drop": 9.0 },
+ "palette": {
+  "asphalt": "#6b6f78", "concrete": "#c9c0b6", "concrete_dark": "#9c938b", "pave": "#c9b3a0", "rust": "#9a4a2a",
+  "yellow": "#f2c230", "dark": "#2b2d33", "orange": "#ff7a1e", "white": "#f4f1ea", "lawn": "#8fb86a",
+  "road_low": "#8a8e96", "b1": "#f39a6b", "b2": "#f6c94c", "b3": "#7fc8c0", "b4": "#c7a6e6", "b5": "#f4a6b8", "roof": "#b8452c",
+  "leaf": "#5f9e48", "trunk": "#7a5233", "glass": "#8fb3c4", "teal": "#2e8f9a"
+ },
+ "parts": []
+}

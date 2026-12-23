@@ -1,0 +1,385 @@
+{
+ "name": "bus",
+ "reference": "compact city bus 700 x 250 x 320 cm (game scale), teal lower, cream upper",
+ "size": {
+  "length": 702,
+  "width": 252,
+  "height": 318
+ },
+ "palette": {
+  "dark": "#2b2d33",
+  "glass": "#8fb3c4",
+  "hub": "#c9ccd1",
+  "lamp": "#fff1b8",
+  "red": "#e0322b",
+  "tyre": "#1d1e22",
+  "orange": "#ff8a1e",
+  "teal": "#2e8f9a",
+  "cream": "#fff4dc",
+  "sign": "#ff9a2e"
+ },
+ "parts": [
+  {
+   "id": "lower",
+   "type": "outline",
+   "points": [
+    [
+     0,
+     40
+    ],
+    [
+     0,
+     115
+    ],
+    [
+     700,
+     115
+    ],
+    [
+     700,
+     40
+    ]
+   ],
+   "w": 250,
+   "colour": "teal",
+   "attach": null,
+   "soft": 1,
+   "bevel": 10,
+   "segments": 2
+  },
+  {
+   "id": "upper",
+   "type": "outline",
+   "points": [
+    [
+     0,
+     115
+    ],
+    [
+     0,
+     280
+    ],
+    [
+     14,
+     300
+    ],
+    [
+     686,
+     300
+    ],
+    [
+     700,
+     280
+    ],
+    [
+     700,
+     115
+    ]
+   ],
+   "w": 250,
+   "colour": "cream",
+   "attach": "lower",
+   "soft": 1,
+   "bevel": 12,
+   "segments": 2
+  },
+  {
+   "id": "side_windows",
+   "type": "side_panel",
+   "points": [
+    [
+     60,
+     150
+    ],
+    [
+     60,
+     252
+    ],
+    [
+     660,
+     252
+    ],
+    [
+     660,
+     150
+    ]
+   ],
+   "colour": "glass",
+   "attach": "upper"
+  },
+  {
+   "id": "post0",
+   "type": "box",
+   "s": [
+    150,
+    158
+   ],
+   "z": [
+    150,
+    252
+   ],
+   "w": 2,
+   "x": [
+    -126,
+    126
+   ],
+   "colour": "cream",
+   "attach": "upper",
+   "bevel": 0.5
+  },
+  {
+   "id": "post1",
+   "type": "box",
+   "s": [
+    250,
+    258
+   ],
+   "z": [
+    150,
+    252
+   ],
+   "w": 2,
+   "x": [
+    -126,
+    126
+   ],
+   "colour": "cream",
+   "attach": "upper",
+   "bevel": 0.5
+  },
+  {
+   "id": "post2",
+   "type": "box",
+   "s": [
+    350,
+    358
+   ],
+   "z": [
+    150,
+    252
+   ],
+   "w": 2,
+   "x": [
+    -126,
+    126
+   ],
+   "colour": "cream",
+   "attach": "upper",
+   "bevel": 0.5
+  },
+  {
+   "id": "post3",
+   "type": "box",
+   "s": [
+    450,
+    458
+   ],
+   "z": [
+    150,
+    252
+   ],
+   "w": 2,
+   "x": [
+    -126,
+    126
+   ],
+   "colour": "cream",
+   "attach": "upper",
+   "bevel": 0.5
+  },
+  {
+   "id": "post4",
+   "type": "box",
+   "s": [
+    550,
+    558
+   ],
+   "z": [
+    150,
+    252
+   ],
+   "w": 2,
+   "x": [
+    -126,
+    126
+   ],
+   "colour": "cream",
+   "attach": "upper",
+   "bevel": 0.5
+  },
+  {
+   "id": "post5",
+   "type": "box",
+   "s": [
+    650,
+    658
+   ],
+   "z": [
+    150,
+    252
+   ],
+   "w": 2,
+   "x": [
+    -126,
+    126
+   ],
+   "colour": "cream",
+   "attach": "upper",
+   "bevel": 0.5
+  },
+  {
+   "id": "door_front",
+   "type": "box",
+   "s": [
+    70,
+    150
+   ],
+   "z": [
+    48,
+    250
+   ],
+   "w": 2,
+   "x": [
+    126
+   ],
+   "colour": "glass",
+   "attach": "upper",
+   "bevel": 0.5
+  },
+  {
+   "id": "windscreen",
+   "type": "front_box",
+   "s": 1,
+   "z": [
+    140,
+    272
+   ],
+   "w": 220,
+   "colour": "glass",
+   "attach": "upper"
+  },
+  {
+   "id": "dest_board",
+   "type": "front_box",
+   "s": 0,
+   "z": [
+    276,
+    294
+   ],
+   "w": 160,
+   "colour": "sign",
+   "attach": "upper"
+  },
+  {
+   "id": "rear_window",
+   "type": "back_box",
+   "s": 700,
+   "z": [
+    170,
+    262
+   ],
+   "w": 190,
+   "colour": "glass",
+   "attach": "upper"
+  },
+  {
+   "id": "roof_unit",
+   "type": "box",
+   "s": [
+    260,
+    460
+   ],
+   "z": [
+    300,
+    318
+   ],
+   "w": 160,
+   "colour": "cream",
+   "attach": "upper",
+   "soft": 1,
+   "bevel": 6,
+   "segments": 2
+  },
+  {
+   "id": "wheels",
+   "type": "wheel",
+   "s": 140,
+   "z": 45,
+   "r": 45,
+   "w": 28,
+   "x": [
+    -100,
+    100
+   ],
+   "colour": "tyre",
+   "attach": "lower"
+  },
+  {
+   "id": "wheels_rear",
+   "type": "wheel",
+   "s": 560,
+   "z": 45,
+   "r": 45,
+   "w": 28,
+   "x": [
+    -100,
+    100
+   ],
+   "colour": "tyre",
+   "attach": "lower"
+  },
+  {
+   "id": "headlights",
+   "type": "lamp",
+   "s": 1,
+   "z": 80,
+   "r": 12,
+   "x": [
+    -95,
+    95
+   ],
+   "colour": "lamp",
+   "attach": "lower"
+  },
+  {
+   "id": "bumper_f",
+   "type": "front_box",
+   "s": 1,
+   "z": [
+    40,
+    58
+   ],
+   "w": 240,
+   "colour": "dark",
+   "attach": "lower"
+  },
+  {
+   "id": "bumper_r",
+   "type": "back_box",
+   "s": 700,
+   "z": [
+    40,
+    58
+   ],
+   "w": 240,
+   "colour": "dark",
+   "attach": "lower"
+  },
+  {
+   "id": "tail_lights",
+   "type": "back_box",
+   "s": 700,
+   "z": [
+    70,
+    96
+   ],
+   "w": 20,
+   "x": [
+    -105,
+    105
+   ],
+   "colour": "red",
+   "attach": "lower"
+  }
+ ]
+}

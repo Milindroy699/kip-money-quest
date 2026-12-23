@@ -18,4 +18,8 @@ You build game props in Blender with Python, headless. Never edit a .blend by ha
 - Export `out/<name>.glb` (+Y up, modifiers applied). The game's model loader scales by height and turns it with `fwd` in `web-game/public/models/manifest.json`. A nose at -Y in Blender is `fwd: 3.14159` in the game.
 
 ## Corrections (each one the user gives goes here, so it doesn't happen twice)
-- (none yet)
+- 2026-12-24 (user): "expecting better quality of clay modelling". Boxes with small bevels read as toys. Body shells need subdivision ("soft"), 4-7 cm bevels, baked AO, and the game's sheen clay material. Judge previews in Eevee, not Workbench.
+- 2026-12-24: glass on a soft (subdivided) shell must sit 1.5-2.5 cm proud ("out"), or the shell shows through it.
+- 2026-12-24: people built in code look like toy robots unless they're chunky: big head and helmet, full torso, limbs bent at the joints.
+- Set pieces that sit at their real place in the game (flyover_break) load raw: list them in RAW in web-game/src/models.ts.
+- Compress every GLB for the web: npx @gltf-transform/cli@4 optimize in.glb out.glb --compress meshopt --texture-compress false --simplify false

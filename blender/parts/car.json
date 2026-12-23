@@ -1,0 +1,271 @@
+{
+ "name": "car",
+ "reference": "real-world hatchback (Maruti-like) 370 x 165 x 150 cm",
+ "size": {
+  "length": 372,
+  "width": 165,
+  "height": 147
+ },
+ "palette": {
+  "dark": "#2b2d33",
+  "glass": "#8fb3c4",
+  "hub": "#c9ccd1",
+  "lamp": "#fff1b8",
+  "red": "#e0322b",
+  "tyre": "#1d1e22",
+  "orange": "#ff8a1e",
+  "body": "#f39a6b"
+ },
+ "parts": [
+  {
+   "id": "body",
+   "type": "outline",
+   "points": [
+    [
+     4,
+     30
+    ],
+    [
+     0,
+     58
+    ],
+    [
+     6,
+     82
+    ],
+    [
+     110,
+     90
+    ],
+    [
+     330,
+     92
+    ],
+    [
+     366,
+     88
+    ],
+    [
+     370,
+     58
+    ],
+    [
+     366,
+     30
+    ]
+   ],
+   "w": 165,
+   "colour": "body",
+   "attach": null,
+   "soft": 1,
+   "bevel": 7,
+   "segments": 2
+  },
+  {
+   "id": "cabin",
+   "type": "outline",
+   "points": [
+    [
+     108,
+     88
+    ],
+    [
+     158,
+     140
+    ],
+    [
+     170,
+     145
+    ],
+    [
+     290,
+     145
+    ],
+    [
+     318,
+     138
+    ],
+    [
+     350,
+     92
+    ]
+   ],
+   "w": 146,
+   "colour": "body",
+   "attach": "body",
+   "soft": 1,
+   "bevel": 7,
+   "segments": 2
+  },
+  {
+   "id": "windscreen",
+   "type": "slant_panel",
+   "from": [
+    117,
+    96
+   ],
+   "to": [
+    156,
+    135
+   ],
+   "w": 124,
+   "colour": "glass",
+   "attach": "cabin",
+   "out": 2.5
+  },
+  {
+   "id": "rear_screen",
+   "type": "slant_panel",
+   "from": [
+    320,
+    133
+   ],
+   "to": [
+    346,
+    97
+   ],
+   "w": 118,
+   "colour": "glass",
+   "attach": "cabin",
+   "out": 0.8
+  },
+  {
+   "id": "side_windows",
+   "type": "side_panel",
+   "points": [
+    [
+     128,
+     98
+    ],
+    [
+     164,
+     136
+    ],
+    [
+     290,
+     136
+    ],
+    [
+     328,
+     98
+    ]
+   ],
+   "colour": "glass",
+   "attach": "cabin",
+   "out": 1.5
+  },
+  {
+   "id": "b_pillars",
+   "type": "box",
+   "s": [
+    222,
+    231
+   ],
+   "z": [
+    97,
+    137
+   ],
+   "w": 2,
+   "x": [
+    -75.5,
+    75.5
+   ],
+   "colour": "body",
+   "attach": "cabin",
+   "bevel": 0.5
+  },
+  {
+   "id": "wheels",
+   "type": "wheel",
+   "s": 70,
+   "z": 30,
+   "r": 30,
+   "w": 20,
+   "x": [
+    -68,
+    68
+   ],
+   "colour": "tyre",
+   "attach": "body"
+  },
+  {
+   "id": "wheels_rear",
+   "type": "wheel",
+   "s": 300,
+   "z": 30,
+   "r": 30,
+   "w": 20,
+   "x": [
+    -68,
+    68
+   ],
+   "colour": "tyre",
+   "attach": "body"
+  },
+  {
+   "id": "headlights",
+   "type": "lamp",
+   "s": 2,
+   "z": 70,
+   "r": 9,
+   "x": [
+    -56,
+    56
+   ],
+   "colour": "lamp",
+   "attach": "body"
+  },
+  {
+   "id": "grille",
+   "type": "front_box",
+   "s": 1,
+   "z": [
+    52,
+    64
+   ],
+   "w": 64,
+   "colour": "dark",
+   "attach": "body"
+  },
+  {
+   "id": "bumper_f",
+   "type": "front_box",
+   "s": 2,
+   "z": [
+    30,
+    44
+   ],
+   "w": 156,
+   "colour": "dark",
+   "attach": "body"
+  },
+  {
+   "id": "bumper_r",
+   "type": "back_box",
+   "s": 368,
+   "z": [
+    30,
+    44
+   ],
+   "w": 156,
+   "colour": "dark",
+   "attach": "body"
+  },
+  {
+   "id": "tail_lights",
+   "type": "back_box",
+   "s": 367,
+   "z": [
+    70,
+    84
+   ],
+   "w": 16,
+   "x": [
+    -62,
+    62
+   ],
+   "colour": "red",
+   "attach": "body"
+  }
+ ]
+}

@@ -21,8 +21,11 @@ def reset():
 
 class Builder:
     def __init__(self, spec_path):
-        with open(spec_path) as f:
-            self.spec = json.load(f)
+        if isinstance(spec_path, dict):
+            self.spec = spec_path
+        else:
+            with open(spec_path) as f:
+                self.spec = json.load(f)
         self.L = self.spec["size"]["length"]
         self.names = list(self.spec["palette"].keys())
         self.objs = {}  # part id -> list of objects
@@ -176,6 +179,16 @@ class Builder:
                                                 location=(self.m(x), self.y(p["s"] - 1), self.m(p["z"])), rotation=(math.pi / 2, 0, 0))
             self._finish(p, bpy.context.active_object, bevel_cm=1.2)
 
+    def t_sphere(self, p):
+        sx, sy, sz = p.get("scale", [1, 1, 1])
+        for x in p.get("x", [0]):
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=10, radius=self.m(p["r"]),
+                                                 location=(self.m(x), self.y(p["s"]), self.m(p["z"])))
+            o = bpy.context.active_object
+            o.scale = (sx, sy, sz)
+            bpy.ops.object.transform_apply(scale=True)
+            self._finish(dict(p, segments=1), o, bevel_cm=0)
+
     def t_pole(self, p):
         z0, z1 = p["z"]
         for x in p["x"]:
@@ -224,13 +237,15 @@ class Builder:
     def t_slant_panel(self, p):
         (s0, z0), (s1, z1) = p["from"], p["to"]
         d = Vector((s1 - s0, z1 - z0))
-        n = Vector((-d.y, d.x)).normalized() * 1.2  # forward-up, out of the cab face
-        pts = [(s0, z0), (s1, z1), (s1 + n.x, z1 + n.y), (s0 + n.x, z0 + n.y)]
+        u = Vector((-d.y, d.x)).normalized()  # forward-up, out of the cab face
+        o = u * p.get("out", 0)
+        n = u * 1.2
+        pts = [(s0 + o.x, z0 + o.y), (s1 + o.x, z1 + o.y), (s1 + o.x + n.x, z1 + o.y + n.y), (s0 + o.x + n.x, z0 + o.y + n.y)]
         self._finish(p, self._prism(p["id"], pts, self.m(-p["w"] / 2), self.m(p["w"] / 2)), bevel_cm=0.5)
 
     def t_side_panel(self, p):
         parent = next(q for q in self.spec["parts"] if q["id"] == p["attach"])
-        half = parent["w"] / 2
+        half = parent["w"] / 2 + p.get("out", 0)
         for side in (-1, 1):
             x0, x1 = (half, half + 1.0) if side > 0 else (-half - 1.0, -half)
             self._finish(p, self._prism(p["id"], p["points"], self.m(x0), self.m(x1)), bevel_cm=0.4)
@@ -282,8 +297,14 @@ class Builder:
         bm = bmesh.new()
         bm.from_mesh(obj.data)
         bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0005)
+        # Ground it: the lowest point (rounded tyres sit slightly above their centre-minus-radius) goes to z = 0.
+        low = min(v.co.z for v in bm.verts)
+        for v in bm.verts:
+            v.co.z -= low
         bm.to_mesh(obj.data)
         bm.free()
+        obj.data.update()
+        bpy.context.view_layer.update()
         return obj
 
     def bake_ao(self, obj, samples=96):
@@ -317,7 +338,7 @@ class Builder:
         size = (hi - lo) * 100
         want = self.spec["size"]
         print("\n== size (cm): built vs parts.json ==")
-        print(f"  length {size.y:6.1f} vs {want['length']}   width {size.x:6.1f} vs {want['width']}   height {size.z:6.1f} vs {want['height']}")
+        print(f"  length {size.y:6.1f} vs {want.get('length')}   width {size.x:6.1f} vs {want.get('width')}   height {size.z:6.1f} vs {want.get('height')}")
         print(f"  base z = {lo.z * 100:.2f} cm (must be 0)")
         print(f"== triangles: {tris} ==")
         return tris
@@ -371,7 +392,7 @@ class Builder:
             "rear34": (Vector((-3.2, 4.0, 2.2)), False),
         }
         for name, (off, ortho) in views.items():
-            cam.location = centre + off
+            cam.location = centre + off.normalized() * max(6.0, span * 2.4)
             cam_data.type = "ORTHO" if ortho else "PERSP"
             cam_data.ortho_scale = span
             cam_data.lens = 50
