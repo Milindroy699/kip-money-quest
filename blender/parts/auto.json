@@ -1,0 +1,43 @@
+{
+  "name": "auto",
+  "reference": "design/source-art/web-game/renders/auto_side.png (near-orthographic side, nose left), auto_front34.png for widths",
+  "scale": "1190 px = 263 cm, 0.221 cm/px; z measured up from the wheel bottoms (y = 850 px)",
+  "units": "cm; s = distance from the nose (front) toward the rear; z = height; w = full width across",
+  "size": { "length": 263, "width": 132, "height": 188 },
+  "palette": {
+    "green": "#1f9a52", "yellow": "#f6c42d", "dark": "#2b2d33", "brown": "#a8673a",
+    "glass": "#8fb3c4", "hub": "#c9ccd1", "lamp": "#fff1b8", "orange": "#ff8a1e", "red": "#e0322b", "tyre": "#1d1e22"
+  },
+  "parts": [
+    { "id": "front_wheel", "type": "wheel", "s": 25, "z": 25, "r": 25, "w": 13, "x": [0], "colour": "tyre", "attach": "fork" },
+    { "id": "rear_wheels", "type": "wheel", "s": 228, "z": 25, "r": 25, "w": 15, "x": [-57, 57], "colour": "tyre", "attach": "rear_body" },
+    { "id": "fork", "type": "strut", "from": [25, 25], "to": [33, 66], "w": 4, "x": [-8, 8], "colour": "dark", "attach": "nose" },
+    { "id": "mudguard", "type": "arc", "s": 25, "z": 25, "r_in": 27, "r_out": 31, "deg": [32, 172], "w": 26, "colour": "green", "attach": "fork" },
+    { "id": "nose", "type": "outline", "points": [[22, 33], [20, 64], [23, 97], [73, 99], [73, 33]], "w": 86, "colour": "green", "attach": "floor" },
+    { "id": "cab", "type": "outline", "points": [[23, 96], [51, 165], [73, 168], [73, 96]], "w": 112, "colour": "yellow", "attach": "nose" },
+    { "id": "windscreen", "type": "slant_panel", "from": [28.6, 109.8], "to": [48.8, 159.5], "w": 96, "colour": "glass", "attach": "cab" },
+    { "id": "cab_windows", "type": "side_panel", "points": [[34, 114], [52, 157], [67, 157], [67, 114]], "colour": "glass", "attach": "cab" },
+    { "id": "grille", "type": "front_box", "s": 21, "z": [78, 95], "w": 36, "colour": "dark", "attach": "nose" },
+    { "id": "headlights", "type": "lamp", "s": 21, "z": 86, "r": 10, "x": [-29, 29], "colour": "lamp", "attach": "nose" },
+    { "id": "indicators", "type": "front_box", "s": 22, "z": [80, 88], "w": 8, "x": [-38, 38], "colour": "orange", "attach": "nose" },
+    { "id": "floor", "type": "box", "s": [73, 192], "z": [33, 42], "w": 122, "colour": "green", "attach": "rear_skirt" },
+    { "id": "door_posts", "type": "box", "s": [130, 146], "z": [42, 88], "w": 6, "x": [-58, 58], "colour": "green", "attach": "floor" },
+    { "id": "poles", "type": "pole", "s": 144, "z": [88, 160], "r": 2.5, "x": [-58, 58], "colour": "dark", "attach": "roof" },
+    { "id": "rear_body", "type": "box", "s": [190, 263], "z": [50, 96], "w": 130, "colour": "green", "attach": null },
+    { "id": "rear_skirt", "type": "box", "s": [190, 200], "z": [33, 50], "w": 130, "colour": "green", "attach": "rear_body" },
+    { "id": "rear_sides", "type": "box", "s": [190, 260], "z": [96, 159], "w": 4, "x": [-63, 63], "colour": "yellow", "attach": "rear_body" },
+    { "id": "rear_back", "type": "box", "s": [255, 262], "z": [96, 159], "w": 130, "colour": "yellow", "attach": "rear_body" },
+    { "id": "rear_window", "type": "back_box", "s": 262, "z": [118, 150], "w": 60, "colour": "glass", "attach": "rear_back" },
+    { "id": "tail_lights", "type": "back_box", "s": 263, "z": [66, 80], "w": 8, "x": [-55, 55], "colour": "red", "attach": "rear_body" },
+    { "id": "roof", "type": "outline", "points": [[51, 159], [58, 186], [70, 188], [248, 188], [256, 180], [256, 159]], "w": 132, "colour": "yellow", "attach": "cab" },
+    { "id": "driver_seat_base", "type": "box", "s": [97, 130], "z": [42, 70], "w": 55, "colour": "dark", "attach": "floor" },
+    { "id": "driver_seat", "type": "box", "s": [93, 132], "z": [70, 80], "w": 58, "colour": "brown", "attach": "driver_seat_base" },
+    { "id": "driver_back", "type": "box", "s": [127, 139], "z": [74, 111], "w": 58, "colour": "brown", "attach": "driver_seat" },
+    { "id": "rear_seat_base", "type": "box", "s": [168, 196], "z": [42, 69], "w": 112, "colour": "dark", "attach": "floor" },
+    { "id": "rear_seat", "type": "box", "s": [166, 200], "z": [69, 86], "w": 116, "colour": "brown", "attach": "rear_seat_base" },
+    { "id": "rear_back_rest", "type": "box", "s": [192, 204], "z": [86, 120], "w": 116, "colour": "brown", "attach": "rear_body" },
+    { "id": "handlebar", "type": "bar", "s": 82, "z": 105, "r": 1.8, "w": 70, "colour": "dark", "attach": "steering" },
+    { "id": "steering", "type": "strut", "from": [73, 96], "to": [82, 106], "w": 4, "x": [0], "colour": "dark", "attach": "cab" },
+    { "id": "mirrors", "type": "box", "s": [66, 72], "z": [130, 152], "w": 12, "x": [-60, 60], "colour": "dark", "attach": "cab" }
+  ]
+}

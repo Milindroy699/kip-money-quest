@@ -64,3 +64,7 @@ unity-game/Builds/
 unity-game/*.csproj
 unity-game/*.sln
 unity-game/.utmp/
+
+# Blender build outputs (rebuilt from blender/scripts)
+blender/renders/
+blender/out/
