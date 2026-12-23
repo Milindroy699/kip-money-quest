@@ -16,7 +16,10 @@
   "orange": "#ff8a1e",
   "body": "#33363d",
   "yellow": "#f6c42d",
-  "sign": "#fff4c2"
+  "sign": "#fff4c2",
+  "plate": "#fffaf0",
+  "ink": "#1d1e22",
+  "plate_y": "#f6c94c"
  },
  "parts": [
   {
@@ -284,6 +287,54 @@
    ],
    "colour": "red",
    "attach": "body"
+  },
+  {
+   "id": "plate_r",
+   "type": "back_box",
+   "s": 399.5,
+   "z": [
+    46,
+    58
+   ],
+   "w": 40,
+   "colour": "plate_y",
+   "attach": "body"
+  },
+  {
+   "id": "plate_text_r",
+   "type": "text",
+   "text": "MH 01 T",
+   "s": 401.3,
+   "z": 52,
+   "size": 8.5,
+   "depth": 0.8,
+   "face": "back",
+   "colour": "ink",
+   "attach": "plate_r"
+  },
+  {
+   "id": "plate_f",
+   "type": "front_box",
+   "s": 1.5,
+   "z": [
+    46,
+    58
+   ],
+   "w": 40,
+   "colour": "plate_y",
+   "attach": "body"
+  },
+  {
+   "id": "plate_text_f",
+   "type": "text",
+   "text": "MH 01 T",
+   "s": -1.2999999999999998,
+   "z": 52,
+   "size": 8.5,
+   "depth": 0.8,
+   "face": "front",
+   "colour": "ink",
+   "attach": "plate_f"
   }
  ]
 }

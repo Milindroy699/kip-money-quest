@@ -166,7 +166,7 @@ class Builder:
     def t_wheel(self, p):
         for x in p["x"]:
             loc = (self.m(x), self.y(p["s"]), self.m(p["z"]))
-            bpy.ops.mesh.primitive_cylinder_add(vertices=22, radius=self.m(p["r"]), depth=self.m(p["w"]), location=loc, rotation=(0, math.pi / 2, 0))
+            bpy.ops.mesh.primitive_cylinder_add(vertices=20, radius=self.m(p["r"]), depth=self.m(p["w"]), location=loc, rotation=(0, math.pi / 2, 0))
             self._finish(dict(p, segments=3), bpy.context.active_object, bevel_cm=min(p["w"] * 0.45, p["r"] * 0.3))
             bpy.ops.mesh.primitive_cylinder_add(vertices=18, radius=self.m(p["r"] * 0.58), depth=self.m(p["w"] + 0.8), location=loc, rotation=(0, math.pi / 2, 0))
             self._finish(dict(p, id=p["id"] + "_hub", colour="hub", segments=2), bpy.context.active_object, bevel_cm=1.5)
@@ -188,6 +188,79 @@ class Builder:
             o.scale = (sx, sy, sz)
             bpy.ops.object.transform_apply(scale=True)
             self._finish(dict(p, segments=1), o, bevel_cm=0)
+
+    def t_text(self, p):
+        """Raised lettering (number plates, signs): real geometry in a palette colour.
+        face: "back" (reads from behind the vehicle) or "front"."""
+        bpy.ops.object.text_add(location=(self.m(p.get("x", 0)), self.y(p["s"]), self.m(p["z"])))
+        o = bpy.context.active_object
+        o.data.body = p["text"]
+        o.data.size = self.m(p["size"])
+        o.data.extrude = self.m(p.get("depth", 0.4)) / 2
+        o.data.align_x = "CENTER"
+        o.data.align_y = "CENTER"
+        o.data.resolution_u = 2  # coarse curves: crisp letters at game distance, few triangles
+        o.data.font = bpy.data.fonts.load(p["font"]) if p.get("font") else o.data.font
+        if p.get("face", "back") == "back":
+            o.rotation_euler = (math.radians(90), 0, math.radians(180))
+        else:
+            o.rotation_euler = (math.radians(90), 0, 0)
+        bpy.ops.object.convert(target="MESH")
+        o = bpy.context.active_object
+        self._finish(p, o, bevel_cm=0, smooth=False)
+
+    def t_flower(self, p):
+        """A painted-style flower decal: 5 petals round a centre, flat on a back face."""
+        petal_c, mid_c = p.get("colour", "white"), p.get("centre", "yellow")
+        r = p["r"]
+        for x in p.get("x", [0]):
+            for k in range(5):
+                a = k * math.tau / 5
+                px, pz = x + math.cos(a) * r * 0.62, p["z"] + math.sin(a) * r * 0.62
+                bpy.ops.mesh.primitive_uv_sphere_add(segments=8, ring_count=4, radius=self.m(r * 0.48),
+                                                     location=(self.m(px), self.y(p["s"]), self.m(pz)))
+                o = bpy.context.active_object
+                o.scale = (1, 0.25, 1)
+                bpy.ops.object.transform_apply(scale=True)
+                self._finish(dict(p, colour=petal_c), o, bevel_cm=0)
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=8, ring_count=4, radius=self.m(r * 0.32),
+                                                 location=(self.m(x), self.y(p["s"] + 0.4 * (1 if p.get("face", "back") == "back" else -1)), self.m(p["z"])))
+            o = bpy.context.active_object
+            o.scale = (1, 0.3, 1)
+            bpy.ops.object.transform_apply(scale=True)
+            self._finish(dict(p, colour=mid_c), o, bevel_cm=0)
+
+    def t_facade(self, p):
+        """A front-view outline (list of [x, z] cm) extruded from s0 to s1: gables, arches, signs."""
+        s0, s1 = p["s"]
+        bm = bmesh.new()
+        a_ = [bm.verts.new((self.m(x), self.y(s0), self.m(z))) for x, z in p["points"]]
+        b_ = [bm.verts.new((self.m(x), self.y(s1), self.m(z))) for x, z in p["points"]]
+        bm.faces.new(a_)
+        bm.faces.new(list(reversed(b_)))
+        n = len(a_)
+        for i in range(n):
+            j = (i + 1) % n
+            bm.faces.new([a_[i], a_[j], b_[j], b_[i]])
+        self._finish(p, self._mesh_obj(p["id"], bm), bevel_cm=p.get("bevel", 2))
+
+    def t_rope(self, p):
+        """A rope hanging between two points (x, z cm) at depth s, sagging by `sag` cm."""
+        (x0, z0), (x1, z1) = p["from"], p["to"]
+        n = 10
+        pts = []
+        for i in range(n + 1):
+            t = i / n
+            pts.append(Vector((self.m(x0 + (x1 - x0) * t), self.y(p["s"]), self.m(z0 + (z1 - z0) * t - p["sag"] * 4 * t * (1 - t)))))
+        for i in range(n):
+            a_, b_ = pts[i], pts[i + 1]
+            d = b_ - a_
+            bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=self.m(p["r"]), depth=d.length + self.m(p["r"]),
+                                                location=(a_ + b_) / 2)
+            o = bpy.context.active_object
+            o.rotation_mode = "QUATERNION"
+            o.rotation_quaternion = d.to_track_quat("Z", "Y")
+            self._finish(p, o, bevel_cm=0)
 
     def t_pole(self, p):
         z0, z1 = p["z"]

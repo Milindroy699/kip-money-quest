@@ -1,0 +1,11 @@
+{
+ "name": "crossings",
+ "reference": "Road 8.8 m wide, pavements 5 m (to x = +-9.4), buildings from x = +-9.4 outward. Overpass clearance 6.5 m (a bus is 3.6 m). Ropeway towers at x = +-12.5, cables 15.5 m up.",
+ "size": { "length": 0, "clearance": 6.5, "deck": 1.2, "tower": 16.0 },
+ "palette": {
+  "concrete": "#d4cbc0", "concrete_dark": "#a39a91", "teal": "#2e8f9a", "green_sign": "#137a4b", "ink": "#ffffff",
+  "rail": "#5b6270", "steel": "#8e98a6", "steel_dark": "#5d6673", "cable": "#2b2d33", "yellow": "#f6c94c",
+  "b1": "#f39a6b", "b2": "#f6c94c", "b3": "#7fc8c0", "b4": "#c7a6e6", "glass": "#8fb3c4", "tyre": "#1d1e22"
+ },
+ "parts": []
+}

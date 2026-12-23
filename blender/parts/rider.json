@@ -4,7 +4,7 @@
  "size": {
   "length": 180,
   "width": 70,
-  "height": 208
+  "height": 210
  },
  "palette": {
   "dark": "#2b2d33",
@@ -19,7 +19,11 @@
   "jeans": "#3f5c8c",
   "shirt": "#f6c94c",
   "skin": "#c68a5b",
-  "helmet": "#fff4dc"
+  "helmet": "#e23c3c",
+  "white": "#fff4dc",
+  "visor": "#1c2430",
+  "plate_y": "#f6c94c",
+  "ink": "#1d1e22"
  },
  "parts": [
   {
@@ -409,32 +413,68 @@
   {
    "id": "helmet",
    "type": "sphere",
-   "s": 117,
-   "z": 194,
-   "r": 18,
+   "s": 115,
+   "z": 189,
+   "r": 18.5,
    "scale": [
-    1.02,
-    1.08,
-    0.82
+    1.04,
+    1.1,
+    1.08
    ],
    "colour": "helmet",
    "attach": "head"
   },
   {
    "id": "visor",
-   "type": "box",
-   "s": [
-    96,
-    100
+   "type": "sphere",
+   "s": 96.8,
+   "z": 190,
+   "r": 15,
+   "scale": [
+    1.0,
+    0.32,
+    0.5
    ],
+   "colour": "visor",
+   "attach": "helmet"
+  },
+  {
+   "id": "stripe",
+   "type": "sphere",
+   "s": 115,
+   "z": 189.6,
+   "r": 18.9,
+   "scale": [
+    0.16,
+    1.05,
+    1.1
+   ],
+   "colour": "white",
+   "attach": "helmet"
+  },
+  {
+   "id": "plate_r",
+   "type": "back_box",
+   "s": 177.5,
    "z": [
-    186,
-    196
+    46,
+    58
    ],
    "w": 26,
-   "colour": "dark",
-   "attach": "helmet",
-   "bevel": 1.5
+   "colour": "plate_y",
+   "attach": "rear_body"
+  },
+  {
+   "id": "plate_text_r",
+   "type": "text",
+   "text": "KA 05",
+   "s": 179.3,
+   "z": 52,
+   "size": 7,
+   "depth": 0.8,
+   "face": "back",
+   "colour": "ink",
+   "attach": "plate_r"
   }
  ]
 }

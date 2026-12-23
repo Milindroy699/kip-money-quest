@@ -14,7 +14,10 @@
   "red": "#e0322b",
   "tyre": "#1d1e22",
   "orange": "#ff8a1e",
-  "body": "#f39a6b"
+  "body": "#f39a6b",
+  "plate": "#fffaf0",
+  "ink": "#1d1e22",
+  "plate_y": "#f6c94c"
  },
  "parts": [
   {
@@ -266,6 +269,54 @@
    ],
    "colour": "red",
    "attach": "body"
+  },
+  {
+   "id": "plate_r",
+   "type": "back_box",
+   "s": 368.5,
+   "z": [
+    50,
+    62
+   ],
+   "w": 40,
+   "colour": "plate",
+   "attach": "body"
+  },
+  {
+   "id": "plate_text_r",
+   "type": "text",
+   "text": "KA 03 EP",
+   "s": 370.3,
+   "z": 56,
+   "size": 8.5,
+   "depth": 0.8,
+   "face": "back",
+   "colour": "ink",
+   "attach": "plate_r"
+  },
+  {
+   "id": "plate_f",
+   "type": "front_box",
+   "s": 1.5,
+   "z": [
+    44,
+    56
+   ],
+   "w": 40,
+   "colour": "plate",
+   "attach": "body"
+  },
+  {
+   "id": "plate_text_f",
+   "type": "text",
+   "text": "KA 03 EP",
+   "s": -1.2999999999999998,
+   "z": 50,
+   "size": 8.5,
+   "depth": 0.8,
+   "face": "front",
+   "colour": "ink",
+   "attach": "plate_f"
   }
  ]
 }

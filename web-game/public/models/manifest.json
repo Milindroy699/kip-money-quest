@@ -119,5 +119,15 @@
   "yaw": 0.873,
   "pitch": 0,
   "match": 0.56
+ },
+ "gate_bank": {
+  "yaw": 0,
+  "pitch": 0,
+  "match": 1
+ },
+ "fee_casino": {
+  "yaw": 0,
+  "pitch": 0,
+  "match": 1
  }
 }

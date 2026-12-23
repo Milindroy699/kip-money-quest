@@ -159,20 +159,21 @@ const GradeShader = {
       // Vibrance: lift dull colours more than already-saturated ones (keeps the clay pastels, avoids neon).
       float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
       float sat = mx - mn;
-      c.rgb = mix(vec3(l), c.rgb, 1.0 + 0.22 * uRich * (1.0 - sat));
+      c.rgb = mix(vec3(l), c.rgb, 1.0 + 0.32 * uRich * (1.0 - sat));
       // Golden-hour split tone: warm highlights, soft plum shadows (the Melt's palette).
       vec3 warm = vec3(1.06, 1.0, 0.9), plum = vec3(0.95, 0.9, 1.07);
       c.rgb *= mix(plum, warm, smoothstep(0.15, 0.75, l));
       // Gentle filmic S-curve, with lifted blacks so it stays soft and toy-like.
       c.rgb = clamp(c.rgb, 0.0, 1.0);
-      c.rgb = mix(c.rgb, c.rgb * c.rgb * (3.0 - 2.0 * c.rgb), 0.28 * uRich);
+      c.rgb = mix(c.rgb, c.rgb * c.rgb * (3.0 - 2.0 * c.rgb), 0.4 * uRich);
       c.rgb = c.rgb * 0.985 + 0.01;
       // Warm glow from the sun side of the frame (top), then vignette.
       c.rgb += vec3(0.025, 0.012, 0.0) * smoothstep(0.45, 1.0, vUv.y) * uRich;
       vec2 d = (vUv - 0.5) * vec2(1.0, 1.15);
       c.rgb *= 1.0 - smoothstep(0.18, 0.75, dot(d, d) * 1.6) * 0.32;
       // Fine grain (also dithers away gradient banding in the sky).
-      c.rgb += (rnd(vUv * 900.0 + uTime) - 0.5) * 0.02;
+      // Printed-poster grain, strongest in the mid-tones (like a risograph print).
+      c.rgb += (rnd(vUv * 900.0 + uTime) - 0.5) * (0.018 + 0.03 * l * (1.0 - l) * 4.0 * 0.5);
       gl_FragColor = c;
     }`,
 };
@@ -333,7 +334,7 @@ const RaysShader = {
       acc /= 6.0;
       vec2 dd = (vUv - uSun) * vec2(uAspect, 1.0);
       float glow = exp(-dot(dd, dd) * 7.0);
-      base.rgb += vec3(1.0, 0.72, 0.42) * (acc * 0.16 + glow * 0.05) * uAmt * (1.0 - smoothstep(0.55, 0.95, dot(base.rgb, vec3(0.33))));
+      base.rgb += vec3(1.0, 0.72, 0.42) * (acc * 0.1 + glow * 0.035) * uAmt * (1.0 - smoothstep(0.55, 0.95, dot(base.rgb, vec3(0.33))));
       gl_FragColor = base;
     }`,
 };
@@ -358,6 +359,7 @@ export class World {
   /** Run intro: 0 = camera in front of Kip, 1 = behind him (normal play). */
   intro = 1;
   private kipFront!: THREE.Sprite;
+  private kipBackW = 1;
   private composer!: EffectComposer;
   private bloom!: UnrealBloomPass;
   private grade!: ShaderPass;
@@ -450,7 +452,7 @@ export class World {
     const sky = new THREE.Mesh(new THREE.SphereGeometry(320, 32, 16), skyMat);
     sky.renderOrder = -3;
     s.add(sky);
-    s.fog = new THREE.Fog(FOG, 40, 165);
+    s.fog = new THREE.Fog(FOG, 55, 190);
 
     s.add(new THREE.HemisphereLight(0xfff0de, 0x8a6a72, 1.6));
     // Soft image-based light: gives the clay models gentle form and a warm sheen on rounded edges.
@@ -653,6 +655,7 @@ export class World {
     // Kip (running, from behind) and The Melt (chasing).
     this.kip = new SheetSprite(`kip_run_sheet.webp?v=${__BUILD__}`, 6, 3, 18, 22, 1.75, 268 / 360);
     s.add(this.kip.sprite);
+    this.kipBackW = this.kip.sprite.scale.x;
     const front = new THREE.TextureLoader().load('kip_front.webp');
     front.colorSpace = THREE.SRGBColorSpace;
     this.kipFront = new THREE.Sprite(new THREE.SpriteMaterial({ map: front, transparent: true, depthWrite: false }));
@@ -721,7 +724,7 @@ export class World {
     // Post: bloom on the bright bits (coins, gates, lamps, the sun), then a warm poster-like grade.
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.38, 0.5, 0.86);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.45, 0.9);
     this.composer.addPass(this.bloom);
     this.speedPass = new ShaderPass(SpeedShader);
     this.composer.addPass(this.speedPass);
@@ -804,6 +807,16 @@ export class World {
       const taken = (d: number, side: number) => marks.some((p) => p.side === side && Math.abs(p.at - d) < 14);
       for (let d = start + 80; d < start + 240; d += 7) for (const side of [-1, 1]) if (!taken(d, side)) at(d, () => ({ obj: this.bazaarStall(side), len: 6, side }));
     }
+    // Overhead crossings you run under: a flyover and a ropeway, in free stretches of each level.
+    const free = (d: number) => !this.plan.some((p) => Math.abs(p.at - d) < 12) && !(di === 1 && d > start + 120 && d < start + 280);
+    const spot = (from: number) => {
+      for (let d = from; d < start + DISTRICT_LEN - 60; d += 9) if (free(d)) return d;
+      return -1;
+    };
+    const fly = spot(start + (di === 0 ? 245 : 170));
+    if (fly > 0 && hasModel('overpass')) at(fly, () => ({ obj: model('overpass')!, len: 6, side: 3 }), 3);
+    const rope = spot(start + 320);
+    if (rope > 0 && hasModel('ropeway')) at(rope, () => this.ropeway(), 3);
     // Test aid: ?tunnel=1 puts the subway at the start of level 1.
     const tunnelHere = di === 1 || (li === 0 && TEST_TUNNEL);
     const t0 = li === 0 && TEST_TUNNEL ? start + 60 : start + 140;
@@ -812,6 +825,29 @@ export class World {
       at(d, () => ({ obj: this.tunnelBay(end), len: 8, side: 2 }));
     }
     this.plan.sort((a, b) => a.at - b.at);
+  }
+
+  /** Ropeway crossing: towers + cables (Blender), with gondolas gliding both ways along the cables. */
+  private ropeway() {
+    const g = model('ropeway')!;
+    const cabins: { o: THREE.Object3D; lane: number; off: number }[] = [];
+    for (const [lane, off] of [[1, 0], [1, 60], [-1, 25], [-1, 85]] as const) {
+      const c = model('gondola');
+      if (!c) continue;
+      g.add(c);
+      cabins.push({ o: c, lane, off });
+    }
+    const H = 11.5, SPAN = 12.5;
+    const cableY = (x: number) => H - 0.4 - (Math.abs(x) < SPAN ? 0.9 * (1 - (x / SPAN) ** 2) : -0.4 * ((Math.abs(x) - SPAN) / 47.5));
+    const animate = (t: number) => {
+      for (const c of cabins) {
+        const x = ((((t * 2.6 * c.lane + c.off) % 120) + 120) % 120) - 60;
+        c.o.position.set(x, cableY(x) - 3.3, c.lane * -1.2);
+        c.o.rotation.z = Math.sin(t * 1.3 + c.off) * 0.04;
+      }
+    };
+    animate(0);
+    return { obj: g, animate, len: 6, side: 3 };
   }
 
   private bazaarStall(side: number): THREE.Group {
@@ -1033,7 +1069,7 @@ export class World {
       const reach = p.len / 2 + (p.side === 2 ? 4 : 3);
       for (const o of this.props) {
         if (!o.visible || Math.abs(o.position.z - z) > reach) continue;
-        const sameSide = p.side === 2 || Math.sign(o.position.x) === p.side;
+        const sameSide = p.side >= 2 || Math.sign(o.position.x) === p.side;
         if (!sameSide) continue;
         if (o.userData.side === undefined || p.len >= 6) o.visible = false;
       }
@@ -1384,6 +1420,17 @@ export class World {
       }
       case 'gate': {
         const w = LANE_W * 0.95;
+        const bank = model('gate_bank');
+        if (bank) {
+          // INVEST gate as a little bank portico (blender/parts/gate_bank.json); the green glow stays
+          // so it still reads as "run through me" at a glance.
+          g.add(bank);
+          const glow = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.1, 3.0), this.mats.gateGlow);
+          glow.position.set(0, 1.62, -0.3);
+          glow.name = 'glow';
+          g.add(glow);
+          break;
+        }
         for (const sx of [-1, 1]) {
           const post = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.4, 0.3), this.mats.gate);
           post.position.set((sx * w) / 2, 1.7, 0);
@@ -1422,6 +1469,12 @@ export class World {
         break;
       }
       case 'fee': {
+        const rope = model('fee_casino');
+        if (rope) {
+          // FEE hurdle as a casino velvet-rope entry with a neon sign (blender/parts/fee_casino.json).
+          g.add(rope);
+          break;
+        }
         for (const sx of [-1, 1]) {
           const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.0, 0.18), this.mats.dark);
           post.position.set(sx * 1.05, 0.5, 0);
@@ -1560,6 +1613,11 @@ export class World {
     this.shake = 0.35;
   }
 
+  /** A small camera nudge (near misses). */
+  nudge(amount: number) {
+    this.shake = Math.max(this.shake, amount);
+  }
+
   private lastDt = 1 / 60;
 
   update(s: State, move: number, t: number, dt: number) {
@@ -1631,11 +1689,16 @@ export class World {
         this.scene.add(o);
       }
       if (e.kind === 'scooter') {
-        // Traffic glides between lanes; once well behind Kip it hides before it can fill the camera.
+        // Traffic glides between lanes. It stays in view while it's beside and behind Kip, and only
+        // hides once its *front* has passed the camera (long vehicles were vanishing mid-pass).
         const x = e.lane * LANE_W;
         o.position.set(o.userData.placed ? o.position.x + (x - o.position.x) * Math.min(1, dt * 4) : x, 0, -e.z);
         o.userData.placed = true;
-        o.visible = e.z > -3.5;
+        if (o.userData.half === undefined) o.userData.half = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()).z / 2;
+        // In Kip's lane (or already crashed into) it would drive through Kip and the camera: hide it
+        // just after Kip. In the next lane it stays visible right past him until its nose clears the camera.
+        const sameLane = e.done || Math.abs(e.lane - s.laneX) < 0.6;
+        o.visible = sameLane ? e.z > -1.2 : e.z + o.userData.half > -6.6;
       } else o.position.set(e.lane * LANE_W, 0, -e.z);
       if (e.kind === 'coin') {
         const spin = o.getObjectByName('spin')!;
@@ -1696,24 +1759,38 @@ export class World {
     const sh = this.shake * 0.5;
     if (this.intro < 1) {
       // Swing from in front of Kip (looking back at him and The Melt) round to behind him.
-      const e = this.intro * this.intro * (3 - 2 * this.intro);
+      // Smootherstep: starts and settles with zero speed *and* zero acceleration (no jolt).
+      const i = this.intro;
+      const e = i * i * i * (i * (i * 6 - 15) + 10);
       const a = Math.PI * (1 - e);
-      const r = 7.4 - Math.sin(a) * 1.5;
-      this.camera.position.set(kx + Math.sin(a) * r * 0.6, 2.1 + e * 1.2, Math.cos(a) * r);
-      const look = new THREE.Vector3(kx * (0.4 * e), 1.1 + e * 0.2, -10 * e + (1 - e) * 1.5);
+      const r = 7.4 - Math.sin(a) * 1.5 - e * 0.9;
+      this.camera.position.set(kx * (0.55 * e) + Math.sin(a) * r * 0.6, 2.1 + e * 0.65, Math.cos(a) * r);
+      const look = new THREE.Vector3(kx * (0.4 * e), 1.1 + e * 0.1, -10 * e + (1 - e) * 1.5);
       this.camera.lookAt(look);
-      const facing = Math.cos(a) < 0;
-      this.kipFront.visible = facing;
-      this.kip.sprite.visible = !facing;
+      // Kip turns like a card: he narrows as the camera passes his side, then the other face
+      // widens in, with a short cross-fade instead of a one-frame swap.
+      const c = Math.cos(a);
+      const w = Math.max(0.18, Math.abs(c));
+      const blend = THREE.MathUtils.smoothstep(c, -0.18, 0.18); // 0 = front showing, 1 = back
+      this.kipFront.visible = blend < 0.999;
+      this.kip.sprite.visible = blend > 0.001;
+      (this.kipFront.material as THREE.SpriteMaterial).opacity = 1 - blend;
+      this.kip.sprite.material.opacity = blend;
       this.kipFront.position.copy(this.kip.sprite.position);
-      this.melt.sprite.position.set(kx + Math.sin(t * 1.5) * 0.4, 0.1, 3.6);
-      this.melt.sprite.scale.set(3.6 * 1.595, 3.6, 1);
+      this.kipFront.scale.set(1.75 * (242 / 354) * w, 1.75, 1);
+      this.kip.sprite.scale.x = this.kipBackW * w;
+      // The Melt drifts from looming behind Kip (facing shot) to its chase spot, no jumps.
+      const mz = 3.6 + (4.6 - 3.6) * e, my = 0.1 + (-1.9 - 0.1) * e, ms = 3.6 + (2.6 - 3.6) * e;
+      this.melt.sprite.position.set(kx + Math.sin(t * 1.5) * 0.4 * (1 - e) - 1.3 * e, my, mz);
+      this.melt.sprite.scale.set(ms * 1.595, ms, 1);
     } else {
       this.kipFront.visible = false;
       this.kip.sprite.visible = true;
+      this.kip.sprite.material.opacity = 1;
+      this.kip.sprite.scale.x = this.kipBackW;
       this.melt.sprite.scale.set(2.6 * 1.595, 2.6, 1);
-      this.camera.position.set(kx * 0.55 + rand(-sh, sh), 3.3 + rand(-sh, sh), 7.4);
-      const look = new THREE.Vector3(kx * 0.4, 1.3, -10);
+      this.camera.position.set(kx * 0.55 + rand(-sh, sh), 2.75 + rand(-sh, sh), 6.5);
+      const look = new THREE.Vector3(kx * 0.4, 1.2, -10);
       if (this.focusK > 0 && this.focusObj) {
         // Slow-mo lesson: rise and turn toward the linked places.
         const k = this.focusK * this.focusK * (3 - 2 * this.focusK);
@@ -1727,7 +1804,7 @@ export class World {
       this.camera.rotation.z += BEND.value.x * 70 + (s.lane - s.laneX) * 0.03;
       if (s.burstT > 0) this.camera.position.y -= 0.5;
     }
-    const fov = (this.camera.aspect < 0.8 ? 74 : 60) + (s.speed - 16) * 0.35;
+    const fov = (this.camera.aspect < 0.8 ? 74 : 60) + (s.speed - 16) * 0.5;
     if (Math.abs(this.camera.fov - fov) > 0.05) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();

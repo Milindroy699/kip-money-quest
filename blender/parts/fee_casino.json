@@ -1,0 +1,176 @@
+{
+ "name": "fee_casino",
+ "reference": "Old FEE bar footprint: 2.3 m wide, ~1 m tall, jumped over. Styled as a casino velvet-rope entry with a neon FEE sign.",
+ "size": {
+  "length": 24,
+  "width": 230,
+  "height": 122
+ },
+ "palette": {
+  "gold": "#e8b84a",
+  "gold_dark": "#b8862a",
+  "velvet": "#c0213f",
+  "board": "#2a1838",
+  "neon": "#ff5fae",
+  "dice": "#fff8ee",
+  "pip": "#c0213f"
+ },
+ "parts": [
+  {
+   "id": "bases",
+   "type": "box",
+   "s": [
+    8,
+    32
+   ],
+   "z": [
+    0,
+    5
+   ],
+   "w": 26,
+   "x": [
+    -104,
+    104
+   ],
+   "colour": "gold_dark",
+   "attach": null,
+   "soft": 1,
+   "bevel": 2
+  },
+  {
+   "id": "posts",
+   "type": "pole",
+   "s": 20,
+   "z": [
+    5,
+    108
+   ],
+   "r": 4,
+   "x": [
+    -104,
+    104
+   ],
+   "colour": "gold",
+   "attach": "bases"
+  },
+  {
+   "id": "knobs",
+   "type": "sphere",
+   "s": 20,
+   "z": 112,
+   "r": 7,
+   "x": [
+    -104,
+    104
+   ],
+   "colour": "gold",
+   "attach": "posts"
+  },
+  {
+   "id": "rope",
+   "type": "rope",
+   "s": 20,
+   "from": [
+    -100,
+    74
+   ],
+   "to": [
+    100,
+    74
+   ],
+   "sag": 16,
+   "r": 3.2,
+   "colour": "velvet",
+   "attach": "posts"
+  },
+  {
+   "id": "board",
+   "type": "box",
+   "s": [
+    15,
+    25
+   ],
+   "z": [
+    84,
+    106
+   ],
+   "w": 150,
+   "colour": "board",
+   "attach": "posts_mid",
+   "soft": 1,
+   "bevel": 3
+  },
+  {
+   "id": "posts_mid",
+   "type": "box",
+   "s": [
+    18,
+    22
+   ],
+   "z": [
+    74,
+    84
+   ],
+   "w": 3,
+   "x": [
+    -50,
+    50
+   ],
+   "colour": "gold",
+   "attach": "rope"
+  },
+  {
+   "id": "neon",
+   "type": "text",
+   "text": "FEE",
+   "s": 14.4,
+   "z": 95,
+   "size": 15,
+   "depth": 1.4,
+   "face": "front",
+   "colour": "neon",
+   "attach": "board"
+  },
+  {
+   "id": "dice",
+   "type": "box",
+   "s": [
+    12,
+    26
+   ],
+   "z": [
+    88,
+    102
+   ],
+   "w": 14,
+   "x": [
+    -60,
+    60
+   ],
+   "colour": "dice",
+   "attach": "board",
+   "soft": 1,
+   "bevel": 2.5
+  },
+  {
+   "id": "pips",
+   "type": "sphere",
+   "s": 11.6,
+   "z": 95,
+   "r": 1.8,
+   "scale": [
+    1,
+    0.4,
+    1
+   ],
+   "x": [
+    -63,
+    -57,
+    57,
+    63
+   ],
+   "colour": "pip",
+   "attach": "dice"
+  }
+ ]
+}

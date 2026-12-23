@@ -178,15 +178,15 @@ namespace Kip
                 s.nextRowAt = s.nextGateAt;
                 return;
             }
-            var kinds = new[] { Kind.Sale, Kind.Fee, Kind.Scooter };
-            var k1 = kinds[(int)(r() * 3)];
+            var kinds = new[] { Kind.Sale, Kind.Fee, Kind.Scooter, Kind.Scooter };
+            var k1 = kinds[(int)(r() * 4)];
             Add(s, k1, lane, at, k1 == Kind.Scooter ? 5 + r() * 3 : 0);
             if (r() < 0.35f + progress * 0.35f)
             {
                 var other = new List<int>();
                 foreach (int l in new[] { -1, 0, 1 }) if (l != lane) other.Add(l);
                 int l2 = other[(int)(r() * 2)];
-                var k2 = kinds[(int)(r() * 3)];
+                var k2 = kinds[(int)(r() * 4)];
                 Add(s, k2, l2, at + (r() < 0.5f ? 0 : 5), k2 == Kind.Scooter ? 5 + r() * 3 : 0);
                 int free = 0;
                 foreach (int l in new[] { -1, 0, 1 }) if (l != lane && l != l2) free = l;

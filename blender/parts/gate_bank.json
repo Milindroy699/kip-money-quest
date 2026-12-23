@@ -1,0 +1,234 @@
+{
+ "name": "gate_bank",
+ "reference": "Old INVEST gate footprint: 2.3 m opening, ~4 m tall, one lane. Styled as a classical bank portico.",
+ "size": {
+  "length": 60,
+  "width": 316,
+  "height": 432
+ },
+ "palette": {
+  "cream": "#fff4dc",
+  "stone": "#f1e6d2",
+  "green": "#1f9a62",
+  "green_dark": "#127a4a",
+  "gold": "#e8b84a",
+  "ink": "#fff8e6",
+  "shadow": "#d9ccb8"
+ },
+ "parts": [
+  {
+   "id": "plinth",
+   "type": "box",
+   "s": [
+    0,
+    60
+   ],
+   "z": [
+    0,
+    12
+   ],
+   "w": 64,
+   "colour": "stone",
+   "attach": null,
+   "soft": 1,
+   "bevel": 3,
+   "x": [
+    -128,
+    128
+   ]
+  },
+  {
+   "id": "col_base",
+   "type": "box",
+   "s": [
+    14,
+    46
+   ],
+   "z": [
+    12,
+    30
+   ],
+   "w": 36,
+   "x": [
+    -128,
+    128
+   ],
+   "colour": "cream",
+   "attach": "plinth",
+   "soft": 1,
+   "bevel": 3
+  },
+  {
+   "id": "columns",
+   "type": "pole",
+   "s": 30,
+   "z": [
+    30,
+    328
+   ],
+   "r": 14,
+   "x": [
+    -128,
+    128
+   ],
+   "colour": "cream",
+   "attach": "col_base"
+  },
+  {
+   "id": "col_flutes",
+   "type": "pole",
+   "s": 30,
+   "z": [
+    34,
+    324
+   ],
+   "r": 14.8,
+   "x": [
+    -128,
+    128
+   ],
+   "colour": "shadow",
+   "attach": "columns"
+  },
+  {
+   "id": "capitals",
+   "type": "box",
+   "s": [
+    12,
+    48
+   ],
+   "z": [
+    328,
+    344
+   ],
+   "w": 42,
+   "x": [
+    -128,
+    128
+   ],
+   "colour": "cream",
+   "attach": "columns",
+   "soft": 1,
+   "bevel": 3
+  },
+  {
+   "id": "beam",
+   "type": "box",
+   "s": [
+    8,
+    52
+   ],
+   "z": [
+    344,
+    378
+   ],
+   "w": 304,
+   "colour": "stone",
+   "attach": "capitals",
+   "soft": 1,
+   "bevel": 3
+  },
+  {
+   "id": "sign",
+   "type": "front_box",
+   "s": 8,
+   "z": [
+    348,
+    374
+   ],
+   "w": 190,
+   "colour": "green",
+   "attach": "beam"
+  },
+  {
+   "id": "sign_text",
+   "type": "text",
+   "text": "INVEST",
+   "s": 5.5,
+   "z": 361,
+   "size": 19,
+   "depth": 1.2,
+   "face": "front",
+   "colour": "ink",
+   "attach": "sign"
+  },
+  {
+   "id": "cornice",
+   "type": "box",
+   "s": [
+    4,
+    56
+   ],
+   "z": [
+    378,
+    386
+   ],
+   "w": 316,
+   "colour": "cream",
+   "attach": "beam",
+   "bevel": 2
+  },
+  {
+   "id": "pediment",
+   "type": "facade",
+   "s": [
+    10,
+    50
+   ],
+   "points": [
+    [
+     -150,
+     386
+    ],
+    [
+     150,
+     386
+    ],
+    [
+     0,
+     432
+    ]
+   ],
+   "colour": "stone",
+   "attach": "cornice",
+   "bevel": 2
+  },
+  {
+   "id": "tympanum",
+   "type": "facade",
+   "s": [
+    9,
+    10.2
+   ],
+   "points": [
+    [
+     -112,
+     390
+    ],
+    [
+     112,
+     390
+    ],
+    [
+     0,
+     421
+    ]
+   ],
+   "colour": "green_dark",
+   "attach": "pediment",
+   "bevel": 0.5
+  },
+  {
+   "id": "coin",
+   "type": "lamp",
+   "s": 8.5,
+   "z": 402,
+   "r": 9,
+   "x": [
+    0
+   ],
+   "colour": "gold",
+   "attach": "tympanum"
+  }
+ ]
+}

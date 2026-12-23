@@ -413,3 +413,34 @@ kbd { font: 400 12px Bungee, sans-serif; border: 2px solid #154b53; border-radiu
   text-shadow: 0 5px 0 #0d3a41, 0 10px 18px rgba(20, 10, 30, 0.35);
 }
 .big-banner small { -webkit-text-stroke: 0; }
+
+/* Boost speed lines: thin streaks rushing out from the vanishing point. */
+#speedlines {
+  position: absolute; inset: -10%; pointer-events: none; opacity: 0; transition: opacity .25s;
+  background: repeating-conic-gradient(from 0deg at 50% 42%, rgba(255,250,235,0) 0deg 5.2deg, rgba(255,250,235,.55) 5.4deg 5.7deg, rgba(255,250,235,0) 5.9deg 9.5deg);
+  -webkit-mask-image: radial-gradient(ellipse at 50% 42%, transparent 28%, #000 62%);
+  mask-image: radial-gradient(ellipse at 50% 42%, transparent 28%, #000 62%);
+  animation: lines .22s steps(3) infinite;
+}
+body.bursting #speedlines { opacity: .9; }
+@keyframes lines { to { transform: rotate(3deg) scale(1.03); } }
+
+/* Story film: fades in from black when it starts and out at the end (no hard cuts). */
+#story-video { opacity: 0; transition: opacity .5s ease-out; }
+#story-video.in { opacity: 1; }
+.story { transition: opacity .6s ease-in; }
+.story.out { opacity: 0; }
+
+/* ---- Message lane: every popup lives under the score bar, over the sky, never over the road ---- */
+.big-banner { top: calc(env(safe-area-inset-top) + 164px); }
+.toast { top: calc(env(safe-area-inset-top) + 236px); }
+.hint { top: calc(env(safe-area-inset-top) + 292px); bottom: auto; }
+.spot { top: calc(env(safe-area-inset-top) + 164px); bottom: auto; }
+.lesson { top: calc(env(safe-area-inset-top) + 164px); }
+@media (pointer: coarse) and (max-width: 600px) {
+  .big-banner { top: calc(env(safe-area-inset-top) + 158px); }
+  .toast { top: calc(env(safe-area-inset-top) + 226px); }
+  .hint { top: calc(env(safe-area-inset-top) + 270px); bottom: auto; }
+  .spot { top: calc(env(safe-area-inset-top) + 158px); bottom: auto; }
+  .lesson { top: calc(env(safe-area-inset-top) + 158px); }
+}

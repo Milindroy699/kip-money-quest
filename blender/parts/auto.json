@@ -18,7 +18,11 @@
   "lamp": "#fff1b8",
   "orange": "#ff8a1e",
   "red": "#e0322b",
-  "tyre": "#1d1e22"
+  "tyre": "#1d1e22",
+  "white": "#fff8ee",
+  "plate": "#fffaf0",
+  "ink": "#1d1e22",
+  "plate_y": "#f6c94c"
  },
  "parts": [
   {
@@ -562,6 +566,45 @@
    ],
    "colour": "dark",
    "attach": "cab"
+  },
+  {
+   "id": "plate_r",
+   "type": "back_box",
+   "s": 263,
+   "z": [
+    54,
+    66
+   ],
+   "w": 46,
+   "colour": "plate_y",
+   "attach": "rear_body"
+  },
+  {
+   "id": "plate_text_r",
+   "type": "text",
+   "text": "KA 01 A",
+   "s": 264.8,
+   "z": 60,
+   "size": 8.5,
+   "depth": 0.8,
+   "face": "back",
+   "colour": "ink",
+   "attach": "plate_r"
+  },
+  {
+   "id": "flowers",
+   "type": "flower",
+   "s": 263.4,
+   "z": 82,
+   "r": 5,
+   "x": [
+    -46,
+    46
+   ],
+   "colour": "white",
+   "centre": "yellow",
+   "face": "back",
+   "attach": "rear_body"
   }
  ]
 }

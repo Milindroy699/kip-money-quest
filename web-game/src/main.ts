@@ -91,6 +91,55 @@ const play = (k: string, vol = 1) => {
   a.volume = vol;
   a.play().catch(() => {});
 };
+/** A synthesized whoosh (filtered noise sweep), panned to the side the vehicle passes on. */
+let actx: AudioContext | null = null;
+function whoosh(pan: number) {
+  if (muted) return;
+  try {
+    actx ??= new AudioContext();
+    const t0 = actx.currentTime, len = 0.42;
+    const buf = actx.createBuffer(1, Math.floor(actx.sampleRate * len), actx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.sin((Math.PI * i) / d.length) ** 2;
+    const src = actx.createBufferSource();
+    src.buffer = buf;
+    const f = actx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.Q.value = 1.2;
+    f.frequency.setValueAtTime(500, t0);
+    f.frequency.exponentialRampToValueAtTime(2600, t0 + len * 0.45);
+    f.frequency.exponentialRampToValueAtTime(700, t0 + len);
+    const g = actx.createGain();
+    g.gain.value = 0.28;
+    const p = actx.createStereoPanner();
+    p.pan.value = pan;
+    src.connect(f).connect(g).connect(p).connect(actx.destination);
+    src.start();
+  } catch {
+    /* no Web Audio */
+  }
+}
+/** Near misses: traffic passing in the next lane gets a whoosh and a little shake. */
+const lastZ = new Map<number, number>();
+let lastClose = 0;
+function nearMisses(g: State) {
+  for (const e of g.ents) {
+    if (e.kind !== 'scooter' || e.done) continue;
+    const prev = lastZ.get(e.id);
+    lastZ.set(e.id, e.z);
+    if (prev === undefined || !(prev > 0.4 && e.z <= 0.4)) continue;
+    const dl = Math.abs(e.lane - g.laneX);
+    if (dl > 0.55 && dl < 1.45) {
+      whoosh(Math.sign(e.lane - g.laneX) * 0.7);
+      world.nudge(0.12);
+      if (performance.now() - lastClose > 2500) {
+        lastClose = performance.now();
+        toast('CLOSE CALL!', '#2f6fd6');
+      }
+    }
+  }
+  if (lastZ.size > 200) lastZ.clear();
+}
 const musicToggle = $('music-toggle');
 const paintMute = () => (musicToggle.textContent = muted ? 'MUSIC OFF' : 'MUSIC ON');
 paintMute();
@@ -160,6 +209,16 @@ const CAPTIONS_M: [number, string][] = [
   [14.9, 'Your mission: save enough to cross every broken bridge.'],
 ];
 const portrait = () => window.innerHeight > window.innerWidth;
+/** Start downloading the film right away (during the loading screen), so it plays without stalls. */
+function preloadStory() {
+  const video = $<HTMLVideoElement>('story-video');
+  const src = portrait() ? 'intro_m.mp4' : 'intro.mp4';
+  if (video.src.endsWith(src)) return;
+  video.preload = 'auto';
+  video.src = src;
+  video.load();
+}
+if (!new URLSearchParams(location.search).has('demo')) preloadStory();
 
 function playStory(then: () => void, _autoplay = false) {
   const video = $<HTMLVideoElement>('story-video');
@@ -171,17 +230,28 @@ function playStory(then: () => void, _autoplay = false) {
   startPanel.classList.add('hidden');
   let shown = -1;
   let finished = false;
+  storyEl.classList.remove('out');
+  video.classList.remove('in');
+  video.volume = 1;
   const done = () => {
     if (finished) return;
     finished = true;
-    video.pause();
     video.ontimeupdate = null;
     video.onended = null;
-    storyEl.classList.add('hidden');
     cap.classList.remove('on');
-    then();
+    // Fade picture and sound out, then reveal the landing underneath.
+    storyEl.classList.add('out');
+    window.setTimeout(() => {
+      video.pause();
+      storyEl.classList.add('hidden');
+      storyEl.classList.remove('out');
+      then();
+    }, 600);
   };
+  video.onplaying = () => video.classList.add('in');
   video.ontimeupdate = () => {
+    // Ease the sound out over the last 0.8 s.
+    if (video.duration) video.volume = Math.max(0, Math.min(1, (video.duration - video.currentTime) / 0.8));
     let i = -1;
     for (let k = 0; k < caps.length; k++) if (video.currentTime >= caps[k][0]) i = k;
     if (i !== shown) {
@@ -212,7 +282,8 @@ function playStory(then: () => void, _autoplay = false) {
   };
   video.muted = muted;
   soundBtn.classList.add('hidden');
-  video.play().catch(() => {
+  // Begin only when enough is buffered to play through (or after 3 s, whichever comes first).
+  const begin = () => video.play().catch(() => {
     video.muted = true;
     if (!muted) {
       soundBtn.classList.remove('hidden');
@@ -220,6 +291,17 @@ function playStory(then: () => void, _autoplay = false) {
     }
     video.play().catch(done);
   });
+  if (video.readyState >= 4) begin();
+  else {
+    let started = false;
+    const go = () => {
+      if (started) return;
+      started = true;
+      begin();
+    };
+    video.addEventListener('canplaythrough', go, { once: true });
+    window.setTimeout(go, 3000);
+  }
   $('story-skip').onclick = (e) => {
     e.stopPropagation();
     done();
@@ -904,6 +986,8 @@ function frame(now: number) {
   let dt = Math.min((now - last) / 1000, 0.05);
   last = now;
   if (paused || pausedByUser) return;
+  // While the story film plays, give the phone's video decoder the whole GPU: no 3D frames.
+  if (!storyEl.classList.contains('hidden')) return;
   t += dt;
   if (game && !game.over && countdown > 0) {
     if (countdown > 50) return void world.update(game, 0, t, dt);
@@ -925,6 +1009,7 @@ function frame(now: number) {
       if (c && c.obj.position.z < -8) lesson(c.kind, c.obj);
     }
     step(game, dt);
+    nearMisses(game);
     runT += dt;
     hints(runT);
     handleEvents(game);

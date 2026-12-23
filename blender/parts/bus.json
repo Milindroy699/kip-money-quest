@@ -16,7 +16,10 @@
   "orange": "#ff8a1e",
   "teal": "#2e8f9a",
   "cream": "#fff4dc",
-  "sign": "#ff9a2e"
+  "sign": "#ff9a2e",
+  "plate": "#fffaf0",
+  "ink": "#1d1e22",
+  "plate_y": "#f6c94c"
  },
  "parts": [
   {
@@ -380,6 +383,66 @@
    ],
    "colour": "red",
    "attach": "lower"
+  },
+  {
+   "id": "plate_r",
+   "type": "back_box",
+   "s": 700.5,
+   "z": [
+    60,
+    72
+   ],
+   "w": 54,
+   "colour": "plate",
+   "attach": "lower"
+  },
+  {
+   "id": "plate_text_r",
+   "type": "text",
+   "text": "KA 57 F 201",
+   "s": 702.3,
+   "z": 66,
+   "size": 8.5,
+   "depth": 0.8,
+   "face": "back",
+   "colour": "ink",
+   "attach": "plate_r"
+  },
+  {
+   "id": "plate_f",
+   "type": "front_box",
+   "s": 1.5,
+   "z": [
+    60,
+    72
+   ],
+   "w": 54,
+   "colour": "plate",
+   "attach": "lower"
+  },
+  {
+   "id": "plate_text_f",
+   "type": "text",
+   "text": "KA 57 F 201",
+   "s": -1.2999999999999998,
+   "z": 66,
+   "size": 8.5,
+   "depth": 0.8,
+   "face": "front",
+   "colour": "ink",
+   "attach": "plate_f"
+  },
+  {
+   "id": "route",
+   "type": "text",
+   "text": "201",
+   "s": -1.8,
+   "z": 285,
+   "size": 13,
+   "depth": 0.8,
+   "face": "front",
+   "colour": "ink",
+   "attach": "dest_board"
   }
  ]
 }

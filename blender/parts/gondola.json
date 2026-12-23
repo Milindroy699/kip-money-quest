@@ -1,0 +1,14 @@
+{
+ "name": "gondola",
+ "reference": "Ropeway cabin ~1.7 m wide, 1.9 m tall cabin + 1.4 m hanger; travels along X (across the road)",
+ "size": { "length": 170, "width": 170, "height": 330 },
+ "palette": { "red": "#e2503c", "cream": "#fff4dc", "glass": "#8fb3c4", "dark": "#2b2d33", "steel": "#8e98a6" },
+ "parts": [
+  { "id": "cabin", "type": "box", "s": [0, 170], "z": [0, 150], "w": 170, "colour": "red", "attach": null, "soft": 1, "bevel": 14 },
+  { "id": "windows", "type": "box", "s": [12, 158], "z": [70, 128], "w": 172, "colour": "glass", "attach": "cabin", "soft": 1, "bevel": 6 },
+  { "id": "band", "type": "box", "s": [-1, 171], "z": [52, 62], "w": 172, "colour": "cream", "attach": "cabin", "bevel": 2 },
+  { "id": "roof", "type": "box", "s": [15, 155], "z": [150, 175], "w": 150, "colour": "cream", "attach": "cabin", "soft": 1, "bevel": 8 },
+  { "id": "hanger", "type": "pole", "s": 85, "z": [175, 312], "r": 5, "x": [0], "colour": "steel", "attach": "roof" },
+  { "id": "grip", "type": "box", "s": [60, 110], "z": [306, 330], "w": 26, "colour": "dark", "attach": "hanger", "soft": 1, "bevel": 5 }
+ ]
+}
