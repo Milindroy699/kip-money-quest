@@ -55,7 +55,16 @@ class Builder:
         tex = nt.nodes.new("ShaderNodeTexImage")
         tex.image = img
         tex.interpolation = "Closest"
-        nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        ao = nt.nodes.new("ShaderNodeVertexColor")
+        ao.layer_name = "ao"
+        mix = nt.nodes.new("ShaderNodeMix")
+        mix.data_type = "RGBA"
+        mix.blend_type = "MULTIPLY"
+        mix.inputs["Factor"].default_value = 1.0
+        nt.links.new(tex.outputs["Color"], mix.inputs[6])
+        nt.links.new(ao.outputs["Color"], mix.inputs[7])
+        nt.links.new(mix.outputs[2], bsdf.inputs["Base Color"])
+        mat.name = "clay_palette"
         return mat
 
     def _paint(self, obj, colour):
@@ -72,17 +81,26 @@ class Builder:
         obj.name = part["id"]
         self._paint(obj, part["colour"])
         size = min(obj.dimensions) * 100
-        b = bevel_cm if bevel_cm is not None else max(0.4, min(5.0, size * 0.18))
+        b = part.get("bevel", bevel_cm if bevel_cm is not None else max(0.5, min(7.0, size * 0.28)))
         if b > 0:
             mod = obj.modifiers.new("bevel", "BEVEL")
             mod.width = b / 100.0
-            mod.segments = 2
+            mod.segments = part.get("segments", 3)
+            mod.profile = 0.5
             mod.limit_method = "ANGLE"
             mod.angle_limit = math.radians(35)
             mod.harden_normals = False
+        soft = part.get("soft", 0)
+        if soft:
+            # Pillowy clay: subdivide the bevelled shell so its big faces bulge gently.
+            sub = obj.modifiers.new("soft", "SUBSURF")
+            sub.levels = soft
+            sub.render_levels = soft
         bpy.context.view_layer.objects.active = obj
         obj.select_set(True)
-        if smooth:
+        if soft:
+            bpy.ops.object.shade_smooth()
+        elif smooth:
             try:
                 bpy.ops.object.shade_smooth_by_angle(angle=math.radians(40))
             except Exception:
@@ -144,12 +162,13 @@ class Builder:
 
     def t_wheel(self, p):
         for x in p["x"]:
-            bpy.ops.mesh.primitive_cylinder_add(vertices=20, radius=self.m(p["r"]), depth=self.m(p["w"]),
-                                                location=(self.m(x), self.y(p["s"]), self.m(p["z"])), rotation=(0, math.pi / 2, 0))
-            self._finish(p, bpy.context.active_object, bevel_cm=4)
-            bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=self.m(p["r"] * 0.5), depth=self.m(p["w"] + 1.2),
-                                                location=(self.m(x), self.y(p["s"]), self.m(p["z"])), rotation=(0, math.pi / 2, 0))
-            self._finish(dict(p, id=p["id"] + "_hub", colour="hub"), bpy.context.active_object, bevel_cm=1.2)
+            loc = (self.m(x), self.y(p["s"]), self.m(p["z"]))
+            bpy.ops.mesh.primitive_cylinder_add(vertices=22, radius=self.m(p["r"]), depth=self.m(p["w"]), location=loc, rotation=(0, math.pi / 2, 0))
+            self._finish(dict(p, segments=3), bpy.context.active_object, bevel_cm=min(p["w"] * 0.45, p["r"] * 0.3))
+            bpy.ops.mesh.primitive_cylinder_add(vertices=18, radius=self.m(p["r"] * 0.58), depth=self.m(p["w"] + 0.8), location=loc, rotation=(0, math.pi / 2, 0))
+            self._finish(dict(p, id=p["id"] + "_hub", colour="hub", segments=2), bpy.context.active_object, bevel_cm=1.5)
+            bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=self.m(p["r"] * 0.22), depth=self.m(p["w"] + 3), location=loc, rotation=(0, math.pi / 2, 0))
+            self._finish(dict(p, id=p["id"] + "_cap", colour="dark", segments=2), bpy.context.active_object, bevel_cm=1.0)
 
     def t_lamp(self, p):
         for x in p["x"]:
@@ -267,6 +286,30 @@ class Builder:
         bm.free()
         return obj
 
+    def bake_ao(self, obj, samples=96):
+        """Bake soft contact shadows into a vertex colour layer (travels with the GLB, free at run time)."""
+        scene = bpy.context.scene
+        scene.render.engine = "CYCLES"
+        scene.cycles.device = "CPU"
+        scene.cycles.samples = samples
+        bpy.ops.mesh.primitive_plane_add(size=12, location=(0, 0, 0))
+        ground = bpy.context.active_object
+        me = obj.data
+        ca = me.color_attributes.new("ao", "BYTE_COLOR", "CORNER")
+        me.color_attributes.active_color = ca
+        bpy.ops.object.select_all(action="DESELECT")
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+        scene.render.bake.target = "VERTEX_COLORS"
+        bpy.ops.object.bake(type="AO")
+        bpy.data.objects.remove(ground)
+        # Soften: AO 0..1 -> 0.5..1, with shadows leaning warm plum like the game's grade.
+        for c in me.color_attributes["ao"].data:
+            v = c.color[0]
+            shade = 0.5 + 0.5 * v
+            c.color = (min(1, shade * 1.0), min(1, shade * 0.95), min(1, shade * 0.98), 1.0)
+        print("baked AO into vertex colours")
+
     def report(self, obj):
         obj.data.calc_loop_triangles()
         tris = len(obj.data.loop_triangles)
@@ -282,17 +325,29 @@ class Builder:
     # ---- renders + export ----------------------------------------------------------------
     def render(self, obj, out_prefix, px=768):
         scene = bpy.context.scene
-        scene.render.engine = "BLENDER_WORKBENCH"
-        scene.display.shading.light = "STUDIO"
-        scene.display.shading.color_type = "TEXTURE"
-        scene.display.shading.show_cavity = True
-        scene.display.shading.show_shadows = True
+        scene.render.engine = "BLENDER_EEVEE"
+        scene.view_settings.view_transform = "Standard"
+        sun = bpy.data.lights.new("sun", "SUN")
+        sun.energy = 3.2
+        sun.color = (1.0, 0.9, 0.78)
+        sun.angle = math.radians(12)
+        sun_o = bpy.data.objects.new("sun", sun)
+        sun_o.rotation_euler = (math.radians(52), 0, math.radians(35))
+        scene.collection.objects.link(sun_o)
+        bpy.ops.mesh.primitive_plane_add(size=30, location=(0, 0, 0))
+        floor = bpy.context.active_object
+        fm = bpy.data.materials.new("floor")
+        fm.use_nodes = True
+        fm.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.86, 0.84, 0.8, 1)
+        floor.data.materials.append(fm)
         scene.render.resolution_x = px
         scene.render.resolution_y = px
         scene.render.film_transparent = False
         world = bpy.data.worlds.new("w")
         scene.world = world
-        world.color = (0.93, 0.93, 0.93)
+        world.use_nodes = True
+        world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.85, 0.83, 0.86, 1)
+        world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.9
         lo, hi = self._aabb([obj])
         centre = (lo + hi) / 2
         span = max(hi - lo) * 1.15
@@ -328,7 +383,8 @@ class Builder:
         bpy.ops.object.select_all(action="DESELECT")
         obj.select_set(True)
         bpy.context.view_layer.objects.active = obj
-        bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_apply=True, export_yup=True)
+        bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_apply=True, export_yup=True,
+                                  export_vertex_color="ACTIVE")
         print(f"exported {path} ({os.path.getsize(path) // 1024} KB)")
 
 

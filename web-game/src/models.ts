@@ -42,6 +42,22 @@ export async function loadModels(): Promise<void> {
                 if (m.isMesh) {
                   m.castShadow = true;
                   m.receiveShadow = true;
+                  // Blender-built clay models (blender/): palette colours x baked soft shadows, with a
+                  // velvety sheen on the edges like real modelling clay.
+                  const std = m.material as THREE.MeshStandardMaterial;
+                  if (std.name === 'clay_palette') {
+                    m.material = new THREE.MeshPhysicalMaterial({
+                      name: 'clay_palette',
+                      map: std.map,
+                      vertexColors: !!m.geometry.getAttribute('color'),
+                      roughness: 0.62,
+                      sheen: 0.8,
+                      sheenRoughness: 0.55,
+                      sheenColor: new THREE.Color(0xfff1e2),
+                      envMapIntensity: 0.9,
+                    });
+                    return;
+                  }
                   // Projection-painted models (material 'clay') read dull in shade: let their paint glow a little.
                   const mat = m.material as THREE.MeshStandardMaterial;
                   if (mat.name === 'clay' && mat.map) {
