@@ -444,3 +444,7 @@ body.bursting #speedlines { opacity: .9; }
   .spot { top: calc(env(safe-area-inset-top) + 158px); bottom: auto; }
   .lesson { top: calc(env(safe-area-inset-top) + 158px); }
 }
+
+.hud-btns { display: flex; gap: 8px; }
+.chip.sound { font-size: 16px; }
+.chip.sound.off { background: linear-gradient(180deg, #8a5a9e, #6b3f80); }

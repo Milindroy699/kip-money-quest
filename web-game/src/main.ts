@@ -78,7 +78,7 @@ const writeBest = (v: number) => {
 // ---- Sound --------------------------------------------------------------------------------
 let muted = false;
 try {
-  muted = localStorage.getItem('btm-muted') === '1';
+  muted = localStorage.getItem('btm-sound') === 'off';
 } catch {
   /* ignore */
 }
@@ -119,12 +119,18 @@ function nearMisses(g: State) {
   if (lastZ.size > 200) lastZ.clear();
 }
 const musicToggle = $('music-toggle');
-const paintMute = () => (musicToggle.textContent = muted ? 'MUSIC OFF' : 'MUSIC ON');
+const hudMute = $('hud-mute');
+const paintMute = () => {
+  musicToggle.textContent = muted ? '🔇 SOUND OFF' : '🔊 SOUND ON';
+  hudMute.textContent = muted ? '🔇' : '🔊';
+  hudMute.setAttribute('aria-label', muted ? 'Sound off: tap to turn on' : 'Sound on: tap to mute');
+  hudMute.classList.toggle('off', muted);
+};
 paintMute();
 const toggleMute = () => {
   muted = !muted;
   try {
-    localStorage.setItem('btm-muted', muted ? '1' : '0');
+    localStorage.setItem('btm-sound', muted ? 'off' : 'on');
   } catch {
     /* ignore */
   }
@@ -133,6 +139,10 @@ const toggleMute = () => {
   else if (game && !game.over && !pausedByUser) music.start();
 };
 musicToggle.addEventListener('click', toggleMute);
+hudMute.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  toggleMute();
+});
 
 // ---- UI -----------------------------------------------------------------------------------
 const hud = $('hud');

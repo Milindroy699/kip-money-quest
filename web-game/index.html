@@ -31,7 +31,7 @@
     <div id="hud" class="hidden" aria-live="polite">
       <div class="hud-top">
         <div class="chip time"><b id="clock">LEVEL 1</b></div>
-        <button id="pause-btn" class="chip pause" aria-label="Pause">❚❚</button>
+        <span class="hud-btns"><button id="hud-mute" class="chip pause sound" aria-label="Sound">🔊</button> <button id="pause-btn" class="chip pause" aria-label="Pause">❚❚</button></span>
       </div>
       <div class="hud-row">
         <div class="pill idle"><span class="lbl">Idle</span> <span class="coin-dot"></span> <b id="pocket">0</b></div>
@@ -96,7 +96,7 @@
           <span><kbd>← →</kbd> LANES</span><span><kbd>↑</kbd> JUMP</span><span><kbd>SPACE</kbd> BOOST</span><span><kbd>M</kbd> MUTE</span><span><kbd>P</kbd> PAUSE</span>
         </div>
         <p class="keys-touch">Phone: swipe ← → for lanes, ↑ to jump, double-tap to boost.</p>
-        <button id="music-toggle" class="tbtn">MUSIC ON</button>
+        <button id="music-toggle" class="tbtn">🔊 SOUND ON</button>
         <div class="row3">
           <button id="resume" class="rbtn go">RESUME</button>
           <button id="restart" class="rbtn">RESTART</button>
