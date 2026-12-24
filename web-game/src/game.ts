@@ -236,13 +236,22 @@ function spawnRow(s: State) {
     return;
   }
 
+  // A gentle first stretch: level 1 starts with only coins and INVEST gates, then brings in one
+  // thing at a time (FEE bars, then SALE traps, then traffic, then two-lane blocks).
+  const intro = s.level === 1 ? s.nextRowAt : Infinity;
+  if (intro < 110) {
+    const n = 4 + Math.floor(r() * 3);
+    for (let i = 0; i < n; i++) add(s, 'coin', lane, at + i * 2.4);
+    s.nextRowAt += n * 2.4 + 7;
+    return;
+  }
   if (r() < 0.5 - progress * 0.1) {
     // A line of coins in one lane (sometimes arcing over a FEE bar).
     const n = 4 + Math.floor(r() * 3);
     const withFee = r() < 0.3 && s.nextRowAt + n * 2.4 + 14 < s.nextGateAt; // no fee right before a gate
     for (let i = 0; i < n; i++) add(s, 'coin', lane, at + i * 2.4);
     if (withFee) add(s, 'fee', lane, at + n * 2.4 + 2);
-    else if (s.nextRowAt > 60 && s.nextRowAt + n * 2.4 + 14 < s.nextGateAt && r() < 0.22) add(s, (['magnet', 'shield', 'sip'] as Kind[])[Math.floor(r() * 3)], lane, at + n * 2.4 + 2.4);
+    else if (intro > 150 && s.nextRowAt + n * 2.4 + 14 < s.nextGateAt && r() < 0.22) add(s, (['magnet', 'shield', 'sip'] as Kind[])[Math.floor(r() * 3)], lane, at + n * 2.4 + 2.4);
     s.nextRowAt += n * 2.4 + (withFee ? 8 : 6);
     return;
   }
@@ -255,13 +264,13 @@ function spawnRow(s: State) {
   }
   // Obstacles: one or two lanes blocked, never all three.
   // Half of all obstacles are traffic: the road should feel busy, like a real Bengaluru street.
-  const kinds: Kind[] = ['sale', 'fee', 'scooter', 'scooter'];
-  const k1 = kinds[Math.floor(r() * 4)];
+  const kinds: Kind[] = intro < 190 ? ['fee'] : intro < 270 ? ['fee', 'sale'] : ['sale', 'fee', 'scooter', 'scooter'];
+  const k1 = kinds[Math.floor(r() * kinds.length)];
   add(s, k1, lane, at, k1 === 'scooter' ? { speed: 5 + r() * 3 } : {});
-  if (r() < 0.35 + progress * 0.35) {
+  if (intro > 300 && r() < 0.35 + progress * 0.35) {
     const other = ([-1, 0, 1] as Lane[]).filter((l) => l !== lane);
     const l2 = other[Math.floor(r() * 2)];
-    const k2 = kinds[Math.floor(r() * 4)];
+    const k2 = kinds[Math.floor(r() * kinds.length)];
     add(s, k2, l2, at + (r() < 0.5 ? 0 : 5), k2 === 'scooter' ? { speed: 5 + r() * 3 } : {});
     // A coin or two in the free lane as a reward for reading the road.
     const free = ([-1, 0, 1] as Lane[]).find((l) => l !== lane && l !== l2)!;

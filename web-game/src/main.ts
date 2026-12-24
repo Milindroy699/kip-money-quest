@@ -88,12 +88,14 @@ const music = new Music();
 (window as unknown as { __music: Music }).__music = music; // for audio checks in devtools
 const play = (k: string, vol = 1) => {
   if (muted) return;
+  if (music.sfx(k, vol)) return;
   const a = sfx[k].cloneNode() as HTMLAudioElement;
   a.volume = vol;
   a.play().catch(() => {});
 };
 // iOS: wake the audio engine on any tap and when the tab comes back (it can be suspended/interrupted).
-for (const ev of ['pointerdown', 'touchend', 'keydown'] as const) window.addEventListener(ev, () => music.resume(), { capture: true, passive: true });
+for (const ev of ['pointerdown', 'touchend', 'keydown'] as const)
+  window.addEventListener(ev, () => (muted ? music.resume() : music.unlock(['coin', 'bank', 'hit', 'melt', 'celebrate', 'wrong', 'correct'])), { capture: true, passive: true });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) music.resume();
 });
@@ -220,10 +222,18 @@ function playStory(then: () => void, _autoplay = false) {
   let finished = false;
   storyEl.classList.remove('out');
   video.classList.remove('in');
+  storyEl.querySelector('.story-slides')?.remove();
+  video.style.display = '';
+  let slideTimer = 0;
+  // Watchdog: if the film hasn't actually started moving 5 s after we asked, show the slideshow.
+  window.setTimeout(() => {
+    if (!finished && video.currentTime < 0.2) slideshow();
+  }, 5000);
   video.volume = 1;
   const done = () => {
     if (finished) return;
     finished = true;
+    clearTimeout(slideTimer);
     video.ontimeupdate = null;
     video.onended = null;
     cap.classList.remove('on');
@@ -277,8 +287,38 @@ function playStory(then: () => void, _autoplay = false) {
       soundBtn.classList.remove('hidden');
       for (const ev of ['pointerdown', 'keydown', 'touchstart'] as const) window.addEventListener(ev, unmute, { capture: true });
     }
-    video.play().catch(done);
+    video.play().catch(slideshow);
   });
+  /** If the phone won't play the film (Low Power Mode, data saver, old browser): a cinematic
+   *  slideshow of stills from it, slowly zooming, with the same captions. */
+  function slideshow() {
+    if (finished) return;
+    video.pause();
+    video.style.display = 'none';
+    soundBtn.classList.add('hidden');
+    const box = document.createElement('div');
+    box.className = 'story-slides';
+    storyEl.insertBefore(box, storyEl.firstChild);
+    const pre = portrait() ? 'm' : 'd';
+    const show = (i: number) => {
+      if (finished) return;
+      if (i >= caps.length) return done();
+      const img = document.createElement('img');
+      img.src = `story/${pre}${i + 1}.jpg`;
+      img.alt = '';
+      box.appendChild(img);
+      requestAnimationFrame(() => img.classList.add('on'));
+      const old = box.querySelectorAll('img');
+      if (old.length > 2) old[0].remove();
+      cap.classList.remove('on');
+      window.setTimeout(() => {
+        cap.innerHTML = caps[i][1];
+        cap.classList.add('on');
+      }, 250);
+      slideTimer = window.setTimeout(() => show(i + 1), 3600);
+    };
+    show(0);
+  }
   if (video.readyState >= 4) begin();
   else {
     let started = false;
@@ -339,7 +379,8 @@ function start() {
   } catch {
     /* ignore */
   }
-  game = createGame(seed, firstTime && (!demo || params.has('walk')));
+  // No pausing tip cards: concepts arrive as short nudges the first time you meet them (see nudge()).
+  game = createGame(seed, !!params.has('walk'));
   runT = 0;
   hintStep = 0;
   try {
@@ -358,6 +399,9 @@ function start() {
 
 function finish(s: State) {
   music.stop();
+  lessonT = 0;
+  lessonEl.classList.add('hidden');
+  hintEl.classList.add('hidden');
   const sc = score(s);
   track('run_end', { level: s.level, score: sc, outcome: s.outcome ?? 'none' });
   const isBest = sc > readBest();
@@ -401,18 +445,44 @@ function finish(s: State) {
   window.setTimeout(() => endPanel.classList.remove('hidden'), caught ? 900 : 400);
 }
 
+/** First-time nudges (once per player): explain a concept right after the runner meets it. */
+let seenNudges = new Set<string>();
+try {
+  seenNudges = new Set(JSON.parse(localStorage.getItem('btm_nudges') ?? '[]'));
+} catch {
+  /* private mode */
+}
+let nudgeBusyUntil = 0;
+function nudge(key: string, text: string) {
+  if (seenNudges.has(key) || demo) return;
+  const now = performance.now();
+  if (now < nudgeBusyUntil) return void window.setTimeout(() => nudge(key, text), nudgeBusyUntil - now + 150);
+  seenNudges.add(key);
+  try {
+    localStorage.setItem('btm_nudges', JSON.stringify([...seenNudges]));
+  } catch {
+    /* ignore */
+  }
+  nudgeBusyUntil = now + 3400;
+  hintEl.textContent = text;
+  hintEl.classList.remove('hidden');
+  window.setTimeout(() => hintEl.classList.add('hidden'), 3200);
+}
+
 function handleEvents(s: State) {
   for (const e of s.events.splice(0)) {
     switch (e.kind) {
       case 'coin':
         play('coin', 0.5);
         world.burst(0xffd54a, 5);
+        if (s.coins >= 3) nudge('coin', '🪙 Idle coins slowly melt. Bank them at a green INVEST gate!');
         break;
       case 'bank':
         play('bank', 0.9);
         world.burst(0x5df2a8, 14);
         toast(e.amount ? `BANKED +₹${e.amount}` : 'NOTHING TO BANK', '#148a55');
         if (e.amount) lesson('gate');
+        if (e.amount) nudge('bank', '✅ Banked! Saved money grows, and The Melt can’t touch it.');
         navigator.vibrate?.(30);
         break;
       case 'sale':
@@ -426,6 +496,7 @@ function handleEvents(s: State) {
         play('hit', 0.8);
         world.hurt();
         toast(`CRASH! −₹${e.amount}`, '#e23c3c');
+        nudge('crash', '🛵 Crashes cost coins. Swerve, or swipe ↑ to hop over bikes and cars.');
         navigator.vibrate?.(80);
         break;
       case 'fee':
@@ -440,6 +511,7 @@ function handleEvents(s: State) {
         if (e.amount === 3 || !phone()) banner(`${e.amount}X`, e.amount === 3 ? 'COIN STREAK!' : 'COMBO!');
         break;
       case 'leap':
+        nudge('leap', '🌉 Your Jump Fund carried you over! Each level needs a bigger fund.');
         music.sting();
         play('celebrate', 0.7);
         world.burst(0x4ade80, 24);
@@ -458,6 +530,7 @@ function handleEvents(s: State) {
         play('correct', 0.8);
         world.burst(0x9ad7ff, 12);
         const b = e.booster!;
+        nudge('b_' + b, { magnet: '🧲 Magnet: pulls in coins from every lane for a few seconds.', shield: '🛡️ FD Shield: your savings are protected from the next hit.', sip: '🔁 SIP: banks your coins automatically, every second.' }[b]);
         toast({ magnet: '🧲 COIN MAGNET!', shield: '🛡️ FD SHIELD!', sip: '🔁 SIP AUTO-BANK!' }[b], b === 'magnet' ? '#e23c3c' : b === 'shield' ? '#2f6fd6' : '#0f766e');
         if (b === 'sip') lesson('sip');
         break;
@@ -465,6 +538,7 @@ function handleEvents(s: State) {
       case 'blocked':
         play('bank', 0.7);
         toast('🛡️ SHIELD SAVED YOU!', '#2f6fd6');
+        nudge('blocked', '🛡️ Your FD Shield absorbed the hit. Savings protected!');
         break;
       case 'autoBank':
         play('bank', 0.4);
@@ -501,13 +575,7 @@ function banner(big: string, small: string) {
   window.setTimeout(() => el.remove(), 1600);
 }
 
-const HINTS: [number, string][] = [
-  [0.6, 'Swipe ← → to grab coins'],
-  [6, 'Swipe ↑ to jump the FEE bars'],
-  [11, 'Run through green INVEST gates to bank!'],
-  [17, 'Idle coins melt. Bank them often!'],
-  [24, 'Save enough to clear the Emergency Fund Jump!'],
-];
+const HINTS: [number, string][] = [[0.8, 'Swipe ← → to move · ↑ to jump']];
 function hints(t: number) {
   if (game?.walkthrough || game?.spot || hintsOff) return;
   if (hintStep < HINTS.length && t >= HINTS[hintStep][0]) {
@@ -994,7 +1062,7 @@ function frame(now: number) {
     // linked places are still ahead and in view.
     if (!game.spot && lessonT <= 0) {
       const c = world.cues.shift();
-      if (c && c.obj.position.z < -8) lesson(c.kind, c.obj);
+      if (c && c.obj.position.z < -8 && game.distance > 120) lesson(c.kind, c.obj); // calm opening: concepts after the first stretch
     }
     step(game, dt);
     nearMisses(game);

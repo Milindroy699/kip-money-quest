@@ -161,13 +161,22 @@ namespace Kip
                 s.nextRowAt += 16;
                 return;
             }
+            // Gentle first stretch on level 1: coins only, then one hazard type at a time.
+            float intro = s.level == 1 ? s.nextRowAt : float.PositiveInfinity;
+            if (intro < 110)
+            {
+                int c = 4 + (int)(r() * 3);
+                for (int i = 0; i < c; i++) Add(s, Kind.Coin, lane, at + i * 2.4f);
+                s.nextRowAt += c * 2.4f + 7;
+                return;
+            }
             if (r() < 0.5f - progress * 0.1f)
             {
                 int n = 4 + (int)(r() * 3);
                 bool withFee = r() < 0.3f && s.nextRowAt + n * 2.4f + 14 < s.nextGateAt;
                 for (int i = 0; i < n; i++) Add(s, Kind.Coin, lane, at + i * 2.4f);
                 if (withFee) Add(s, Kind.Fee, lane, at + n * 2.4f + 2);
-                else if (s.nextRowAt > 60 && s.nextRowAt + n * 2.4f + 14 < s.nextGateAt && r() < 0.22f)
+                else if (intro > 150 && s.nextRowAt + n * 2.4f + 14 < s.nextGateAt && r() < 0.22f)
                     Add(s, new[] { Kind.Magnet, Kind.Shield, Kind.Sip }[(int)(r() * 3)], lane, at + n * 2.4f + 2.4f);
                 s.nextRowAt += n * 2.4f + (withFee ? 8 : 6);
                 return;
@@ -178,15 +187,15 @@ namespace Kip
                 s.nextRowAt = s.nextGateAt;
                 return;
             }
-            var kinds = new[] { Kind.Sale, Kind.Fee, Kind.Scooter, Kind.Scooter };
-            var k1 = kinds[(int)(r() * 4)];
+            var kinds = intro < 190 ? new[] { Kind.Fee } : intro < 270 ? new[] { Kind.Fee, Kind.Sale } : new[] { Kind.Sale, Kind.Fee, Kind.Scooter, Kind.Scooter };
+            var k1 = kinds[(int)(r() * kinds.Length)];
             Add(s, k1, lane, at, k1 == Kind.Scooter ? 5 + r() * 3 : 0);
-            if (r() < 0.35f + progress * 0.35f)
+            if (intro > 300 && r() < 0.35f + progress * 0.35f)
             {
                 var other = new List<int>();
                 foreach (int l in new[] { -1, 0, 1 }) if (l != lane) other.Add(l);
                 int l2 = other[(int)(r() * 2)];
-                var k2 = kinds[(int)(r() * 4)];
+                var k2 = kinds[(int)(r() * kinds.Length)];
                 Add(s, k2, l2, at + (r() < 0.5f ? 0 : 5), k2 == Kind.Scooter ? 5 + r() * 3 : 0);
                 int free = 0;
                 foreach (int l in new[] { -1, 0, 1 }) if (l != lane && l != l2) free = l;

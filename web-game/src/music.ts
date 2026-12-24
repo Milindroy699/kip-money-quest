@@ -27,6 +27,9 @@ export class Music {
   private echo!: DelayNode;
   private echoSend!: GainNode;
   private noise!: AudioBuffer;
+  private sfxBus!: GainNode;
+  private buffers: Record<string, AudioBuffer> = {};
+  private loading = false;
   private drone: { stop: () => void } | null = null;
   private step = 0;
   private nextAt = 0;
@@ -46,6 +49,10 @@ export class Music {
     this.master = ctx.createGain();
     this.master.gain.value = 0;
     this.master.connect(comp).connect(ctx.destination);
+    // Sound effects share the engine (one audio session: phones don't cut it off), not the music fade.
+    this.sfxBus = ctx.createGain();
+    this.sfxBus.gain.value = 0.9;
+    this.sfxBus.connect(comp);
     // Music bus -> duck (side-chain pump) -> master.
     this.bus = ctx.createGain();
     this.duck = ctx.createGain();
@@ -104,6 +111,34 @@ export class Music {
     const d = this.drone;
     this.drone = null;
     window.setTimeout(() => d?.stop(), 800);
+  }
+
+  /** Create/resume the engine inside a tap (phones require it) and decode the effect sounds once. */
+  unlock(names: string[]) {
+    this.ensure();
+    void this.ctx!.resume();
+    if (this.loading) return;
+    this.loading = true;
+    for (const n of names)
+      fetch(`${n}.mp3`)
+        .then((r) => r.arrayBuffer())
+        .then((b) => this.ctx!.decodeAudioData(b))
+        .then((buf) => (this.buffers[n] = buf))
+        .catch(() => {});
+  }
+
+  /** Play a decoded effect; false if it isn't ready (the caller then falls back to <audio>). */
+  sfx(name: string, vol = 1): boolean {
+    const buf = this.buffers[name];
+    if (!this.ctx || !buf) return false;
+    if (this.ctx.state !== 'running') void this.ctx.resume();
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const g = this.ctx.createGain();
+    g.gain.value = vol;
+    src.connect(g).connect(this.sfxBus);
+    src.start();
+    return true;
   }
 
   /** iOS can suspend or "interrupt" audio (calls, the story video, switching apps): wake it. */
