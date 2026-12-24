@@ -144,5 +144,16 @@
   "yaw": 0,
   "pitch": 0,
   "match": 1
+ },
+ "rider_xmas": {
+  "yaw": 5.585,
+  "pitch": 0,
+  "match": 1,
+  "fwd": 3.14159
+ },
+ "xmas_tree_big": {
+  "yaw": 0,
+  "pitch": 0,
+  "match": 1
  }
 }

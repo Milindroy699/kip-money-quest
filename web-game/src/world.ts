@@ -116,6 +116,7 @@ const CURVE_GLSL = '{ float zz = min(max(-mvPosition.z, 0.0), 220.0); mvPosition
 function curve(m: THREE.Material) {
   if (m.userData.curved) return;
   m.userData.curved = true;
+  const clay = m.name === 'clay_palette';
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uBend = BEND;
     sh.uniforms.uHill = HILL;
@@ -123,9 +124,65 @@ function curve(m: THREE.Material) {
       '#include <project_vertex>',
       '#include <project_vertex>\n' + CURVE_GLSL,
     );
+    if (clay) clayShader(sh);
   };
   m.needsUpdate = true;
 }
+/**
+ * Hand-made clay surface for the Blender models, all procedural (no textures to download):
+ * - noise in model space -> tiny bumps (a derivative-based normal map) and roughness variation,
+ *   like thumb-pressed modelling clay;
+ * - fake subsurface scattering: a warm glow where the low sun shines through thin edges;
+ * - a soft Fresnel rim that outlines shapes against the street.
+ */
+/** 1 = clay surface effects on (a switch for before/after comparisons). */
+export const CLAY_FX = { value: 1 };
+function clayShader(sh: THREE.WebGLProgramParametersWithUniforms) {
+  sh.uniforms.uClayFx = CLAY_FX;
+  sh.vertexShader = 'varying vec3 vClay;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vClay = position;');
+  sh.fragmentShader =
+    `varying vec3 vClay; uniform float uClayFx;
+    float clayHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+    float clayNoise(vec3 x) {
+      vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(mix(clayHash(i), clayHash(i + vec3(1,0,0)), f.x), mix(clayHash(i + vec3(0,1,0)), clayHash(i + vec3(1,1,0)), f.x), f.y),
+                 mix(mix(clayHash(i + vec3(0,0,1)), clayHash(i + vec3(1,0,1)), f.x), mix(clayHash(i + vec3(0,1,1)), clayHash(i + vec3(1,1,1)), f.x), f.y), f.z);
+    }
+    float clayH;
+    ` +
+    sh.fragmentShader
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        clayH = clayNoise(vClay * 9.0) * 0.6 + clayNoise(vClay * 31.0) * 0.4;
+        {
+          vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
+          float dhx = dFdx(clayH), dhy = dFdy(clayH);
+          vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx);
+          float det = dot(dpx, r1);
+          vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
+          normal = normalize(abs(det) * normal - grad * 0.014 * uClayFx);
+        }`,
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = clamp(roughnessFactor + (clayH - 0.5) * 0.4 * uClayFx, 0.35, 1.0);')
+      .replace(
+        '#include <opaque_fragment>',
+        `{
+          vec3 V = normalize(vViewPosition);
+          float ndv = clamp(dot(normal, V), 0.0, 1.0);
+          float rim = pow(1.0 - ndv, 3.0);
+          vec3 sss = vec3(0.0);
+          #if NUM_DIR_LIGHTS > 0
+            vec3 L = directionalLights[0].direction;
+            float back = clamp(dot(-normal, L) * 0.5 + 0.5, 0.0, 1.0);
+            sss = diffuseColor.rgb * vec3(1.0, 0.62, 0.45) * pow(back, 2.5) * (0.4 + rim) * 0.32;
+          #endif
+          outgoingLight += (sss + diffuseColor.rgb * vec3(1.0, 0.86, 0.72) * rim * 0.3) * uClayFx;
+        }
+        #include <opaque_fragment>`,
+      );
+}
+
 function prepare(o: THREE.Object3D) {
   o.traverse((c) => {
     const mesh = c as THREE.Mesh;
@@ -348,6 +405,7 @@ const RaysShader = {
 };
 
 export class World {
+  clayFx = CLAY_FX;
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(62, 1, 0.1, 400);
@@ -832,7 +890,14 @@ export class World {
     }
     if (XMAS) {
       // A decorated clay Christmas tree every ~60 m, alternating sides, wherever the pavement is free.
-      for (let d = start + 55, k = 0; d < start + DISTRICT_LEN - 50; d += 60, k++) {
+      // Hero trees: twice as tall, string lights and a glowing star, set back so they tower over
+      // the street (they stand behind the pavement, so even the bazaar gets them).
+      for (let d = start + 40, k = 0; d < start + DISTRICT_LEN - 45; d += 110, k++) {
+        if (this.plan.some((p) => p.side !== undefined && Math.abs(p.at - d) < 14) || (di === 1 && d > start + 115 && d < start + 275)) continue;
+        const side = k % 2 ? -1 : 1;
+        at(d, () => this.heroTree(side), side);
+      }
+      for (let d = start + 55, k = 0; d < start + DISTRICT_LEN - 50; d += 40, k++) {
         if (busy(d) || (di === 1 && d > start + 115 && d < start + 275)) continue;
         const side = k % 2 ? 1 : -1;
         at(d, () => {
@@ -884,6 +949,24 @@ export class World {
     };
     animate(0);
     return { obj: g, animate, len: 6, side: 3 };
+  }
+
+  /** A tall decorated Christmas tree behind the pavement, its star twinkling with a soft glow. */
+  private heroTree(side: number) {
+    const g = new THREE.Group();
+    const tree = model('xmas_tree_big');
+    if (tree) g.add(tree);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.sparkMat.map, color: 0xffe08a, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    glow.position.y = 6.25;
+    glow.scale.setScalar(2.2);
+    g.add(glow);
+    g.position.set(side * (ROAD_W / 2 + 7.2), 0, 0);
+    const animate = (t: number) => {
+      const k = 0.75 + Math.sin(t * 5 + side) * 0.25;
+      glow.material.opacity = k;
+      glow.scale.setScalar(2 + k * 0.8);
+    };
+    return { obj: g, animate, len: 6, side };
   }
 
   private bazaarStall(side: number): THREE.Group {
@@ -1452,6 +1535,20 @@ export class World {
     const g = new THREE.Group();
     switch (kind) {
       case 'coin': {
+        if (XMAS && variant % 4 === 0 && hasModel('gifts')) {
+          // Christmas: some coins are little spinning gift boxes (same value as a coin).
+          const sp = new THREE.Group();
+          sp.rotation.x = Math.PI / 2;
+          sp.position.y = 0.85;
+          sp.name = 'spin';
+          const gm = model('gifts')!;
+          gm.scale.setScalar(0.62);
+          gm.rotation.x = -Math.PI / 2;
+          gm.position.z = 0.3;
+          sp.add(gm);
+          g.add(sp);
+          break;
+        }
         const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.1, 28), [this.mats.coinEdge, this.mats.coin, this.mats.coin]);
         coin.rotation.x = Math.PI / 2;
         coin.position.y = 0.85;
@@ -1599,7 +1696,9 @@ export class World {
       case 'scooter': {
         // Traffic: painted 3D vehicles driving the same way, slower than Kip.
         // Seen from behind as you catch them up (the paint is mirrored front-to-back, which reads fine at speed).
-        const v = vehicle((TEST_VEHICLE ?? VEHICLES[variant % VEHICLES.length]) as ModelName);
+        let vn = (TEST_VEHICLE ?? VEHICLES[variant % VEHICLES.length]) as ModelName;
+        if (XMAS && vn === 'rider' && hasModel('rider_xmas')) vn = 'rider_xmas'; // Santa hat + red scarf
+        const v = vehicle(vn);
         if (v) {
           // The collision point is the back bumper: long vehicles extend ahead of it.
           const len = new THREE.Box3().setFromObject(v).getSize(new THREE.Vector3()).z;

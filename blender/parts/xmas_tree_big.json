@@ -1,0 +1,1130 @@
+{
+ "name": "xmas_tree_big",
+ "reference": "Hero Christmas tree ~6.3 m with spiral string lights and a big star",
+ "size": {
+  "length": 340,
+  "width": 340,
+  "height": 648
+ },
+ "palette": {
+  "pine": "#2c8a4b",
+  "pine2": "#37a05a",
+  "trunk": "#7a5233",
+  "gold": "#f6c94c",
+  "bulb_w": "#fff6d8",
+  "bulb_y": "#ffd23f",
+  "bulb_r": "#ff4d5e",
+  "bulb_b": "#5aa9ff",
+  "bulb_g": "#7dff9a"
+ },
+ "parts": [
+  {
+   "id": "base",
+   "type": "box",
+   "s": [
+    -60,
+    60
+   ],
+   "z": [
+    0,
+    30
+   ],
+   "w": 120,
+   "colour": "gold",
+   "attach": null,
+   "soft": 1,
+   "bevel": 6
+  },
+  {
+   "id": "trunk",
+   "type": "pole",
+   "s": 0,
+   "z": [
+    30,
+    70
+   ],
+   "r": 20,
+   "x": [
+    0
+   ],
+   "colour": "trunk",
+   "attach": "base"
+  },
+  {
+   "id": "tier0",
+   "type": "cone",
+   "s": 0,
+   "z": [
+    60,
+    200
+   ],
+   "r": 170,
+   "r2": 60,
+   "seg": 18,
+   "colour": "pine",
+   "attach": "trunk",
+   "soft": 1,
+   "bevel": 8
+  },
+  {
+   "id": "tier1",
+   "type": "cone",
+   "s": 0,
+   "z": [
+    170,
+    320
+   ],
+   "r": 140,
+   "r2": 45,
+   "seg": 18,
+   "colour": "pine2",
+   "attach": "tier0",
+   "soft": 1,
+   "bevel": 8
+  },
+  {
+   "id": "tier2",
+   "type": "cone",
+   "s": 0,
+   "z": [
+    290,
+    430
+   ],
+   "r": 110,
+   "r2": 30,
+   "seg": 18,
+   "colour": "pine",
+   "attach": "tier1",
+   "soft": 1,
+   "bevel": 8
+  },
+  {
+   "id": "tier3",
+   "type": "cone",
+   "s": 0,
+   "z": [
+    400,
+    520
+   ],
+   "r": 80,
+   "r2": 18,
+   "seg": 18,
+   "colour": "pine2",
+   "attach": "tier2",
+   "soft": 1,
+   "bevel": 8
+  },
+  {
+   "id": "tier4",
+   "type": "cone",
+   "s": 0,
+   "z": [
+    500,
+    600
+   ],
+   "r": 52,
+   "r2": 4,
+   "seg": 18,
+   "colour": "pine",
+   "attach": "tier3",
+   "soft": 1,
+   "bevel": 8
+  },
+  {
+   "id": "star",
+   "type": "sphere",
+   "s": 0,
+   "z": 622,
+   "r": 26,
+   "scale": [
+    1,
+    0.4,
+    1
+   ],
+   "seg": 12,
+   "rings": 8,
+   "colour": "gold",
+   "attach": "tier4"
+  },
+  {
+   "id": "bulb0",
+   "type": "sphere",
+   "s": -0.0,
+   "z": 80.0,
+   "r": 9,
+   "x": [
+    156.4
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_w",
+   "attach": "tier0"
+  },
+  {
+   "id": "bulb1",
+   "type": "sphere",
+   "s": -73.1,
+   "z": 87.1,
+   "r": 9,
+   "x": [
+    135.9
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_y",
+   "attach": "tier0"
+  },
+  {
+   "id": "bulb2",
+   "type": "sphere",
+   "s": -127.0,
+   "z": 94.3,
+   "r": 9,
+   "x": [
+    83.8
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_r",
+   "attach": "tier0"
+  },
+  {
+   "id": "bulb3",
+   "type": "sphere",
+   "s": -149.4,
+   "z": 101.4,
+   "r": 9,
+   "x": [
+    13.4
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_b",
+   "attach": "tier0"
+  },
+  {
+   "id": "bulb4",
+   "type": "sphere",
+   "s": -136.0,
+   "z": 108.6,
+   "r": 9,
+   "x": [
+    -58.1
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_g",
+   "attach": "tier0"
+  },
+  {
+   "id": "bulb5",
+   "type": "sphere",
+   "s": -90.9,
+   "z": 115.7,
+   "r": 9,
+   "x": [
+    -114.0
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_w",
+   "attach": "tier0"
+  },
+  {
+   "id": "bulb6",
+   "type": "sphere",
+   "s": -25.6,
+   "z": 122.9,
+   "r": 9,
+   "x": [
+    -141.3
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_y",
+   "attach": "tier0"
+  },
+  {
+   "id": "bulb7",
+   "type": "sphere",
+   "s": 43.7,
+   "z": 130.0,
+   "r": 9,
+   "x": [
+    -134.6
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_r",
+   "attach": "tier0"
+  },
+  {
+   "id": "bulb8",
+   "type": "sphere",
+   "s": 100.7,
+   "z": 137.1,
+   "r": 9,
+   "x": [
+    -96.3
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_b",
+   "attach": "tier0"
+  },
+  {
+   "id": "bulb9",
+   "type": "sphere",
+   "s": 132.3,
+   "z": 144.3,
+   "r": 9,
+   "x": [
+    -36.5
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_g",
+   "attach": "tier0"
+  },
+  {
+   "id": "bulb10",
+   "type": "sphere",
+   "s": 131.7,
+   "z": 151.4,
+   "r": 9,
+   "x": [
+    30.1
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_w",
+   "attach": "tier0"
+  },
+  {
+   "id": "bulb11",
+   "type": "sphere",
+   "s": 100.1,
+   "z": 158.6,
+   "r": 9,
+   "x": [
+    87.5
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_y",
+   "attach": "tier0"
+  },
+  {
+   "id": "bulb12",
+   "type": "sphere",
+   "s": 46.0,
+   "z": 165.7,
+   "r": 9,
+   "x": [
+    122.5
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_r",
+   "attach": "tier0"
+  },
+  {
+   "id": "bulb13",
+   "type": "sphere",
+   "s": -17.3,
+   "z": 172.9,
+   "r": 9,
+   "x": [
+    127.6
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_b",
+   "attach": "tier1"
+  },
+  {
+   "id": "bulb14",
+   "type": "sphere",
+   "s": -74.4,
+   "z": 180.0,
+   "r": 9,
+   "x": [
+    102.4
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_g",
+   "attach": "tier1"
+  },
+  {
+   "id": "bulb15",
+   "type": "sphere",
+   "s": -112.1,
+   "z": 187.1,
+   "r": 9,
+   "x": [
+    54.0
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_w",
+   "attach": "tier1"
+  },
+  {
+   "id": "bulb16",
+   "type": "sphere",
+   "s": -122.2,
+   "z": 194.3,
+   "r": 9,
+   "x": [
+    -5.5
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_y",
+   "attach": "tier1"
+  },
+  {
+   "id": "bulb17",
+   "type": "sphere",
+   "s": -103.2,
+   "z": 201.4,
+   "r": 9,
+   "x": [
+    -61.7
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_r",
+   "attach": "tier1"
+  },
+  {
+   "id": "bulb18",
+   "type": "sphere",
+   "s": -60.6,
+   "z": 208.6,
+   "r": 9,
+   "x": [
+    -101.4
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_b",
+   "attach": "tier1"
+  },
+  {
+   "id": "bulb19",
+   "type": "sphere",
+   "s": -5.2,
+   "z": 215.7,
+   "r": 9,
+   "x": [
+    -115.8
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_g",
+   "attach": "tier1"
+  },
+  {
+   "id": "bulb20",
+   "type": "sphere",
+   "s": 49.4,
+   "z": 222.9,
+   "r": 9,
+   "x": [
+    -102.5
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_w",
+   "attach": "tier1"
+  },
+  {
+   "id": "bulb21",
+   "type": "sphere",
+   "s": 90.4,
+   "z": 230.0,
+   "r": 9,
+   "x": [
+    -65.6
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_y",
+   "attach": "tier1"
+  },
+  {
+   "id": "bulb22",
+   "type": "sphere",
+   "s": 108.6,
+   "z": 237.1,
+   "r": 9,
+   "x": [
+    -14.7
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_r",
+   "attach": "tier1"
+  },
+  {
+   "id": "bulb23",
+   "type": "sphere",
+   "s": 100.6,
+   "z": 244.3,
+   "r": 9,
+   "x": [
+    37.7
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_b",
+   "attach": "tier1"
+  },
+  {
+   "id": "bulb24",
+   "type": "sphere",
+   "s": 69.3,
+   "z": 251.4,
+   "r": 9,
+   "x": [
+    79.3
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_g",
+   "attach": "tier1"
+  },
+  {
+   "id": "bulb25",
+   "type": "sphere",
+   "s": 23.0,
+   "z": 258.6,
+   "r": 9,
+   "x": [
+    100.6
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_w",
+   "attach": "tier1"
+  },
+  {
+   "id": "bulb26",
+   "type": "sphere",
+   "s": -26.9,
+   "z": 265.7,
+   "r": 9,
+   "x": [
+    97.4
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_y",
+   "attach": "tier1"
+  },
+  {
+   "id": "bulb27",
+   "type": "sphere",
+   "s": -68.4,
+   "z": 272.9,
+   "r": 9,
+   "x": [
+    71.5
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_r",
+   "attach": "tier1"
+  },
+  {
+   "id": "bulb28",
+   "type": "sphere",
+   "s": -92.0,
+   "z": 280.0,
+   "r": 9,
+   "x": [
+    29.9
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_b",
+   "attach": "tier1"
+  },
+  {
+   "id": "bulb29",
+   "type": "sphere",
+   "s": -93.1,
+   "z": 287.1,
+   "r": 9,
+   "x": [
+    -16.9
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_g",
+   "attach": "tier1"
+  },
+  {
+   "id": "bulb30",
+   "type": "sphere",
+   "s": -72.3,
+   "z": 294.3,
+   "r": 9,
+   "x": [
+    -57.7
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_w",
+   "attach": "tier2"
+  },
+  {
+   "id": "bulb31",
+   "type": "sphere",
+   "s": -35.5,
+   "z": 301.4,
+   "r": 9,
+   "x": [
+    -83.1
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_y",
+   "attach": "tier2"
+  },
+  {
+   "id": "bulb32",
+   "type": "sphere",
+   "s": 7.9,
+   "z": 308.6,
+   "r": 9,
+   "x": [
+    -87.9
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_r",
+   "attach": "tier2"
+  },
+  {
+   "id": "bulb33",
+   "type": "sphere",
+   "s": 47.5,
+   "z": 315.7,
+   "r": 9,
+   "x": [
+    -71.9
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_b",
+   "attach": "tier2"
+  },
+  {
+   "id": "bulb34",
+   "type": "sphere",
+   "s": 74.0,
+   "z": 322.9,
+   "r": 9,
+   "x": [
+    -39.8
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_g",
+   "attach": "tier2"
+  },
+  {
+   "id": "bulb35",
+   "type": "sphere",
+   "s": 81.9,
+   "z": 330.0,
+   "r": 9,
+   "x": [
+    -0.0
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_w",
+   "attach": "tier2"
+  },
+  {
+   "id": "bulb36",
+   "type": "sphere",
+   "s": 70.2,
+   "z": 337.1,
+   "r": 9,
+   "x": [
+    37.8
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_y",
+   "attach": "tier2"
+  },
+  {
+   "id": "bulb37",
+   "type": "sphere",
+   "s": 42.8,
+   "z": 344.3,
+   "r": 9,
+   "x": [
+    64.8
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_r",
+   "attach": "tier2"
+  },
+  {
+   "id": "bulb38",
+   "type": "sphere",
+   "s": 6.8,
+   "z": 351.4,
+   "r": 9,
+   "x": [
+    75.2
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_b",
+   "attach": "tier2"
+  },
+  {
+   "id": "bulb39",
+   "type": "sphere",
+   "s": -28.8,
+   "z": 358.6,
+   "r": 9,
+   "x": [
+    67.5
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_g",
+   "attach": "tier2"
+  },
+  {
+   "id": "bulb40",
+   "type": "sphere",
+   "s": -55.7,
+   "z": 365.7,
+   "r": 9,
+   "x": [
+    44.4
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_w",
+   "attach": "tier2"
+  },
+  {
+   "id": "bulb41",
+   "type": "sphere",
+   "s": -68.0,
+   "z": 372.9,
+   "r": 9,
+   "x": [
+    12.3
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_y",
+   "attach": "tier2"
+  },
+  {
+   "id": "bulb42",
+   "type": "sphere",
+   "s": -63.7,
+   "z": 380.0,
+   "r": 9,
+   "x": [
+    -20.7
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_r",
+   "attach": "tier2"
+  },
+  {
+   "id": "bulb43",
+   "type": "sphere",
+   "s": -44.8,
+   "z": 387.1,
+   "r": 9,
+   "x": [
+    -46.9
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_b",
+   "attach": "tier2"
+  },
+  {
+   "id": "bulb44",
+   "type": "sphere",
+   "s": -16.7,
+   "z": 394.3,
+   "r": 9,
+   "x": [
+    -60.5
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_g",
+   "attach": "tier2"
+  },
+  {
+   "id": "bulb45",
+   "type": "sphere",
+   "s": 13.5,
+   "z": 401.4,
+   "r": 9,
+   "x": [
+    -59.1
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_w",
+   "attach": "tier3"
+  },
+  {
+   "id": "bulb46",
+   "type": "sphere",
+   "s": 38.5,
+   "z": 408.6,
+   "r": 9,
+   "x": [
+    -44.0
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_y",
+   "attach": "tier3"
+  },
+  {
+   "id": "bulb47",
+   "type": "sphere",
+   "s": 52.7,
+   "z": 415.7,
+   "r": 9,
+   "x": [
+    -19.8
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_r",
+   "attach": "tier3"
+  },
+  {
+   "id": "bulb48",
+   "type": "sphere",
+   "s": 53.7,
+   "z": 422.9,
+   "r": 9,
+   "x": [
+    7.3
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_b",
+   "attach": "tier3"
+  },
+  {
+   "id": "bulb49",
+   "type": "sphere",
+   "s": 42.1,
+   "z": 430.0,
+   "r": 9,
+   "x": [
+    30.6
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_g",
+   "attach": "tier3"
+  },
+  {
+   "id": "bulb50",
+   "type": "sphere",
+   "s": 21.7,
+   "z": 437.1,
+   "r": 9,
+   "x": [
+    45.0
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_w",
+   "attach": "tier3"
+  },
+  {
+   "id": "bulb51",
+   "type": "sphere",
+   "s": -2.1,
+   "z": 444.3,
+   "r": 9,
+   "x": [
+    47.8
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_y",
+   "attach": "tier3"
+  },
+  {
+   "id": "bulb52",
+   "type": "sphere",
+   "s": -23.4,
+   "z": 451.4,
+   "r": 9,
+   "x": [
+    39.2
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_r",
+   "attach": "tier3"
+  },
+  {
+   "id": "bulb53",
+   "type": "sphere",
+   "s": -37.4,
+   "z": 458.6,
+   "r": 9,
+   "x": [
+    22.3
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_b",
+   "attach": "tier3"
+  },
+  {
+   "id": "bulb54",
+   "type": "sphere",
+   "s": -41.4,
+   "z": 465.7,
+   "r": 9,
+   "x": [
+    1.9
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_g",
+   "attach": "tier3"
+  },
+  {
+   "id": "bulb55",
+   "type": "sphere",
+   "s": -35.4,
+   "z": 472.9,
+   "r": 9,
+   "x": [
+    -17.1
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_w",
+   "attach": "tier3"
+  },
+  {
+   "id": "bulb56",
+   "type": "sphere",
+   "s": -21.8,
+   "z": 480.0,
+   "r": 9,
+   "x": [
+    -30.1
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_y",
+   "attach": "tier3"
+  },
+  {
+   "id": "bulb57",
+   "type": "sphere",
+   "s": -4.7,
+   "z": 487.1,
+   "r": 9,
+   "x": [
+    -34.7
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_r",
+   "attach": "tier3"
+  },
+  {
+   "id": "bulb58",
+   "type": "sphere",
+   "s": 11.6,
+   "z": 494.3,
+   "r": 9,
+   "x": [
+    -30.8
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_b",
+   "attach": "tier3"
+  },
+  {
+   "id": "bulb59",
+   "type": "sphere",
+   "s": 23.2,
+   "z": 501.4,
+   "r": 9,
+   "x": [
+    -20.3
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_g",
+   "attach": "tier4"
+  },
+  {
+   "id": "bulb60",
+   "type": "sphere",
+   "s": 27.9,
+   "z": 508.6,
+   "r": 9,
+   "x": [
+    -6.4
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_w",
+   "attach": "tier4"
+  },
+  {
+   "id": "bulb61",
+   "type": "sphere",
+   "s": 25.6,
+   "z": 515.7,
+   "r": 9,
+   "x": [
+    7.1
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_y",
+   "attach": "tier4"
+  },
+  {
+   "id": "bulb62",
+   "type": "sphere",
+   "s": 17.6,
+   "z": 522.9,
+   "r": 9,
+   "x": [
+    16.9
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_r",
+   "attach": "tier4"
+  },
+  {
+   "id": "bulb63",
+   "type": "sphere",
+   "s": 6.9,
+   "z": 530.0,
+   "r": 9,
+   "x": [
+    21.2
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_b",
+   "attach": "tier4"
+  },
+  {
+   "id": "bulb64",
+   "type": "sphere",
+   "s": -3.6,
+   "z": 537.1,
+   "r": 9,
+   "x": [
+    19.8
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_g",
+   "attach": "tier4"
+  },
+  {
+   "id": "bulb65",
+   "type": "sphere",
+   "s": -11.2,
+   "z": 544.3,
+   "r": 9,
+   "x": [
+    14.1
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_w",
+   "attach": "tier4"
+  },
+  {
+   "id": "bulb66",
+   "type": "sphere",
+   "s": -14.6,
+   "z": 551.4,
+   "r": 9,
+   "x": [
+    6.2
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_y",
+   "attach": "tier4"
+  },
+  {
+   "id": "bulb67",
+   "type": "sphere",
+   "s": -13.7,
+   "z": 558.6,
+   "r": 9,
+   "x": [
+    -1.2
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_r",
+   "attach": "tier4"
+  },
+  {
+   "id": "bulb68",
+   "type": "sphere",
+   "s": -9.7,
+   "z": 565.7,
+   "r": 9,
+   "x": [
+    -6.4
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_b",
+   "attach": "tier4"
+  },
+  {
+   "id": "bulb69",
+   "type": "sphere",
+   "s": -4.5,
+   "z": 572.9,
+   "r": 9,
+   "x": [
+    -8.4
+   ],
+   "seg": 8,
+   "rings": 5,
+   "colour": "bulb_g",
+   "attach": "tier4"
+  }
+ ]
+}

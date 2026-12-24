@@ -1,0 +1,559 @@
+{
+ "name": "rider_xmas",
+ "reference": "110cc scooter 180 x 70 x 115 cm with a seated rider (head top ~185 cm)",
+ "size": {
+  "length": 180,
+  "width": 70,
+  "height": 236
+ },
+ "palette": {
+  "dark": "#2b2d33",
+  "glass": "#8fb3c4",
+  "hub": "#c9ccd1",
+  "lamp": "#fff1b8",
+  "red": "#e0322b",
+  "tyre": "#1d1e22",
+  "orange": "#ff8a1e",
+  "scooter": "#5aa9e6",
+  "seat": "#3b2f2a",
+  "jeans": "#3f5c8c",
+  "shirt": "#f6c94c",
+  "skin": "#c68a5b",
+  "helmet": "#e23c3c",
+  "white": "#fff4dc",
+  "visor": "#1c2430",
+  "plate_y": "#f6c94c",
+  "ink": "#1d1e22",
+  "santa": "#d6283a",
+  "fur": "#fffaf0"
+ },
+ "parts": [
+  {
+   "id": "front_wheel",
+   "type": "wheel",
+   "s": 25,
+   "z": 23,
+   "r": 23,
+   "w": 10,
+   "x": [
+    0
+   ],
+   "colour": "tyre",
+   "attach": "fork"
+  },
+  {
+   "id": "rear_wheel",
+   "type": "wheel",
+   "s": 150,
+   "z": 23,
+   "r": 23,
+   "w": 12,
+   "x": [
+    0
+   ],
+   "colour": "tyre",
+   "attach": "rear_body"
+  },
+  {
+   "id": "fork",
+   "type": "strut",
+   "from": [
+    25,
+    23
+   ],
+   "to": [
+    32,
+    70
+   ],
+   "w": 5,
+   "x": [
+    0
+   ],
+   "colour": "dark",
+   "attach": "apron"
+  },
+  {
+   "id": "mudguard",
+   "type": "arc",
+   "s": 25,
+   "z": 23,
+   "r_in": 25,
+   "r_out": 28,
+   "deg": [
+    35,
+    150
+   ],
+   "w": 14,
+   "colour": "scooter",
+   "attach": "fork"
+  },
+  {
+   "id": "apron",
+   "type": "outline",
+   "points": [
+    [
+     22,
+     38
+    ],
+    [
+     28,
+     100
+    ],
+    [
+     44,
+     112
+    ],
+    [
+     58,
+     108
+    ],
+    [
+     56,
+     38
+    ]
+   ],
+   "w": 52,
+   "colour": "scooter",
+   "attach": "floorboard",
+   "soft": 1,
+   "bevel": 5,
+   "segments": 2
+  },
+  {
+   "id": "floorboard",
+   "type": "box",
+   "s": [
+    55,
+    102
+   ],
+   "z": [
+    30,
+    40
+   ],
+   "w": 42,
+   "colour": "dark",
+   "attach": "rear_body"
+  },
+  {
+   "id": "rear_body",
+   "type": "outline",
+   "points": [
+    [
+     98,
+     32
+    ],
+    [
+     96,
+     70
+    ],
+    [
+     110,
+     86
+    ],
+    [
+     160,
+     89
+    ],
+    [
+     178,
+     76
+    ],
+    [
+     178,
+     44
+    ],
+    [
+     160,
+     32
+    ]
+   ],
+   "w": 54,
+   "colour": "scooter",
+   "attach": null,
+   "soft": 1,
+   "bevel": 6,
+   "segments": 2
+  },
+  {
+   "id": "seat",
+   "type": "box",
+   "s": [
+    100,
+    166
+   ],
+   "z": [
+    86,
+    97
+   ],
+   "w": 38,
+   "colour": "seat",
+   "attach": "rear_body",
+   "soft": 1,
+   "bevel": 4,
+   "segments": 2
+  },
+  {
+   "id": "steering",
+   "type": "strut",
+   "from": [
+    44,
+    108
+   ],
+   "to": [
+    46,
+    122
+   ],
+   "w": 6,
+   "x": [
+    0
+   ],
+   "colour": "dark",
+   "attach": "apron"
+  },
+  {
+   "id": "handlebar",
+   "type": "bar",
+   "s": 46,
+   "z": 122,
+   "r": 2,
+   "w": 66,
+   "colour": "dark",
+   "attach": "steering"
+  },
+  {
+   "id": "headlight",
+   "type": "lamp",
+   "s": 27,
+   "z": 104,
+   "r": 6,
+   "x": [
+    0
+   ],
+   "colour": "lamp",
+   "attach": "apron"
+  },
+  {
+   "id": "tail_light",
+   "type": "back_box",
+   "s": 177,
+   "z": [
+    62,
+    72
+   ],
+   "w": 16,
+   "colour": "red",
+   "attach": "rear_body"
+  },
+  {
+   "id": "hands",
+   "type": "sphere",
+   "s": 48,
+   "z": 122,
+   "r": 5,
+   "x": [
+    -27,
+    27
+   ],
+   "colour": "skin",
+   "attach": "handlebar"
+  },
+  {
+   "id": "hips",
+   "type": "box",
+   "s": [
+    98,
+    134
+   ],
+   "z": [
+    95,
+    116
+   ],
+   "w": 44,
+   "colour": "jeans",
+   "attach": "seat",
+   "soft": 1,
+   "bevel": 7,
+   "segments": 2
+  },
+  {
+   "id": "thighs",
+   "type": "strut",
+   "from": [
+    104,
+    106
+   ],
+   "to": [
+    64,
+    108
+   ],
+   "w": 16,
+   "x": [
+    -13,
+    13
+   ],
+   "colour": "jeans",
+   "attach": "hips",
+   "bevel": 5,
+   "segments": 3
+  },
+  {
+   "id": "shins",
+   "type": "strut",
+   "from": [
+    62,
+    112
+   ],
+   "to": [
+    66,
+    38
+   ],
+   "w": 14,
+   "x": [
+    -13,
+    13
+   ],
+   "colour": "jeans",
+   "attach": "floorboard",
+   "bevel": 5,
+   "segments": 3
+  },
+  {
+   "id": "torso",
+   "type": "outline",
+   "points": [
+    [
+     98,
+     112
+    ],
+    [
+     134,
+     112
+    ],
+    [
+     128,
+     170
+    ],
+    [
+     102,
+     168
+    ]
+   ],
+   "w": 48,
+   "colour": "shirt",
+   "attach": "hips",
+   "soft": 1,
+   "bevel": 10,
+   "segments": 2
+  },
+  {
+   "id": "upper_arms",
+   "type": "strut",
+   "from": [
+    112,
+    162
+   ],
+   "to": [
+    92,
+    132
+   ],
+   "w": 11,
+   "x": [
+    -27,
+    27
+   ],
+   "colour": "shirt",
+   "attach": "torso",
+   "bevel": 4,
+   "segments": 3
+  },
+  {
+   "id": "forearms",
+   "type": "strut",
+   "from": [
+    94,
+    134
+   ],
+   "to": [
+    52,
+    124
+   ],
+   "w": 10,
+   "x": [
+    -27,
+    27
+   ],
+   "colour": "skin",
+   "attach": "upper_arms",
+   "bevel": 4,
+   "segments": 3
+  },
+  {
+   "id": "neck",
+   "type": "box",
+   "s": [
+    108,
+    120
+   ],
+   "z": [
+    166,
+    174
+   ],
+   "w": 12,
+   "colour": "skin",
+   "attach": "torso",
+   "bevel": 2
+  },
+  {
+   "id": "head",
+   "type": "sphere",
+   "s": 114,
+   "z": 188,
+   "r": 16,
+   "colour": "skin",
+   "attach": "neck"
+  },
+  {
+   "id": "helmet",
+   "type": "sphere",
+   "s": 115,
+   "z": 189,
+   "r": 18.5,
+   "scale": [
+    1.04,
+    1.1,
+    1.08
+   ],
+   "colour": "helmet",
+   "attach": "head"
+  },
+  {
+   "id": "visor",
+   "type": "sphere",
+   "s": 96.8,
+   "z": 190,
+   "r": 15,
+   "scale": [
+    1.0,
+    0.32,
+    0.5
+   ],
+   "colour": "visor",
+   "attach": "helmet"
+  },
+  {
+   "id": "stripe",
+   "type": "sphere",
+   "s": 115,
+   "z": 189.6,
+   "r": 18.9,
+   "scale": [
+    0.16,
+    1.05,
+    1.1
+   ],
+   "colour": "white",
+   "attach": "helmet"
+  },
+  {
+   "id": "plate_r",
+   "type": "back_box",
+   "s": 177.5,
+   "z": [
+    46,
+    58
+   ],
+   "w": 26,
+   "colour": "plate_y",
+   "attach": "rear_body"
+  },
+  {
+   "id": "plate_text_r",
+   "type": "text",
+   "text": "KA 05",
+   "s": 179.3,
+   "z": 52,
+   "size": 7,
+   "depth": 0.8,
+   "face": "back",
+   "colour": "ink",
+   "attach": "plate_r"
+  },
+  {
+   "id": "santa_band",
+   "type": "pole",
+   "s": 115,
+   "z": [
+    198,
+    207
+   ],
+   "r": 18.5,
+   "x": [
+    0
+   ],
+   "colour": "fur",
+   "attach": "helmet"
+  },
+  {
+   "id": "santa_hat",
+   "type": "cone",
+   "s": 118,
+   "z": [
+    206,
+    236
+   ],
+   "r": 16,
+   "r2": 4,
+   "seg": 16,
+   "colour": "santa",
+   "attach": "santa_band",
+   "soft": 1,
+   "bevel": 3
+  },
+  {
+   "id": "pompom",
+   "type": "sphere",
+   "s": 132,
+   "z": 228,
+   "r": 6,
+   "seg": 10,
+   "rings": 6,
+   "colour": "fur",
+   "attach": "santa_hat"
+  },
+  {
+   "id": "xscarf",
+   "type": "pole",
+   "s": 113,
+   "z": [
+    160,
+    170
+   ],
+   "r": 10,
+   "x": [
+    0
+   ],
+   "colour": "santa",
+   "attach": "neck"
+  },
+  {
+   "id": "xscarf_tail",
+   "type": "box",
+   "s": [
+    118,
+    124
+   ],
+   "z": [
+    132,
+    166
+   ],
+   "w": 9,
+   "x": [
+    10
+   ],
+   "colour": "santa",
+   "attach": "xscarf",
+   "soft": 1,
+   "bevel": 2.5
+  }
+ ]
+}
