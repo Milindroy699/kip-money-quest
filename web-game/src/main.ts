@@ -466,10 +466,10 @@ function nudge(key: string, text: string) {
   } catch {
     /* ignore */
   }
-  nudgeBusyUntil = now + 3400;
+  nudgeBusyUntil = now + 2800;
   hintEl.textContent = text;
   hintEl.classList.remove('hidden');
-  window.setTimeout(() => hintEl.classList.add('hidden'), 3200);
+  window.setTimeout(() => hintEl.classList.add('hidden'), 2600);
 }
 
 function handleEvents(s: State) {
@@ -485,7 +485,6 @@ function handleEvents(s: State) {
         world.burst(0x5df2a8, 14);
         toast(e.amount ? `BANKED +₹${e.amount}` : 'NOTHING TO BANK', '#148a55');
         if (e.amount) lesson('gate');
-        if (e.amount) nudge('bank', '✅ Banked! Saved money grows, and The Melt can’t touch it.');
         navigator.vibrate?.(30);
         break;
       case 'sale':
@@ -563,7 +562,7 @@ function handleEvents(s: State) {
 let bannerTimer = 0;
 function banner(big: string, small: string) {
   // Never on top of a lesson card or a walkthrough tip: wait until they're gone.
-  if (lessonT > 0 || !spotEl.classList.contains('hidden')) {
+  if (lessonT > 0 || !spotEl.classList.contains('hidden') || !hintEl.classList.contains('hidden')) {
     window.setTimeout(() => banner(big, small), 600);
     return;
   }

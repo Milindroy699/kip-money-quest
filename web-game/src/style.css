@@ -471,5 +471,9 @@ body.bursting #speedlines { opacity: .9; }
 
 /* Hints / first-time nudges: wrap inside the screen as a tidy card (they can be a sentence long). */
 .hint { white-space: normal; width: max-content; max-width: min(92vw, 460px); text-align: center; line-height: 1.3; border-radius: 16px; box-shadow: 0 4px 0 rgba(30,20,50,.15), 0 10px 20px rgba(20,10,30,.12); }
-/* While a lesson card is open, money text drops just below it instead of hiding behind it. */
-body:has(#lesson:not(.hidden)) .toast { top: calc(env(safe-area-inset-top) + 352px); }
+/* One message at a time: while a lesson card is open, the money text and nudges stay hidden. */
+body:has(#lesson:not(.hidden)) .toast, body:has(#lesson:not(.hidden)) .hint { opacity: 0 !important; }
+
+/* Nudges: compact strip right under the Jump Fund bar, over the sky, never across the road. */
+.hint { top: calc(env(safe-area-inset-top) + 150px); font-size: 13px; padding: 7px 12px; max-width: min(88vw, 420px); }
+@media (pointer: coarse) and (max-width: 600px) { .hint { top: calc(env(safe-area-inset-top) + 146px); font-size: 12.5px; } }
