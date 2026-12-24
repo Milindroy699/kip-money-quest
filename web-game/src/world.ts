@@ -1938,7 +1938,8 @@ export class World {
       this.kip.sprite.scale.x = this.kipBackW * w;
       // The Melt drifts from looming behind Kip (facing shot) to its chase spot, no jumps.
       const mz = 3.6 + (4.6 - 3.6) * e, my = 0.1 + (-1.9 - 0.1) * e, ms = 3.6 + (2.6 - 3.6) * e;
-      this.melt.sprite.position.set(kx + Math.sin(t * 1.5) * 0.4 * (1 - e) - 1.3 * e, my, mz);
+      // During the countdown The Melt looms off to Kip's side (not right behind his head), so Kip stays clear.
+      this.melt.sprite.position.set(kx + (2.1 + Math.sin(t * 1.5) * 0.3) * (1 - e) - 1.3 * e, my, mz);
       this.melt.sprite.scale.set(ms * 1.595, ms, 1);
     } else {
       this.kipFront.visible = false;

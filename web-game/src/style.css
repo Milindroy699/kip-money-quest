@@ -457,3 +457,14 @@ body.bursting #speedlines { opacity: .9; }
 .story-slides { position: absolute; inset: 0; overflow: hidden; background: #0e282e; }
 .story-slides img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.02); transition: opacity .9s ease, transform 4.6s ease-out; }
 .story-slides img.on { opacity: 1; transform: scale(1.12); }
+
+/* Story controls: sound pill top-right, SKIP bottom-right, label on one line; caption sits clear above. */
+#story-sound { position: fixed; top: calc(env(safe-area-inset-top) + 14px); right: 14px; z-index: 3; font: 400 13px Bungee, sans-serif; color: #fff4dc; background: rgba(21, 75, 83, .85); border: 2px solid #fff4dc; border-radius: 999px; padding: 8px 14px; cursor: pointer; }
+.story-ui { flex-wrap: nowrap; gap: 10px; }
+.story-kicker { white-space: nowrap; font-size: 11px; }
+.story-cap { bottom: calc(env(safe-area-inset-bottom) + 96px); }
+@media (max-width: 600px) { .story-cap { font-size: 24px; left: 5%; right: 5%; } }
+
+/* Countdown sits in the sky, never over Kip. */
+.countdown { align-items: flex-start; padding-top: calc(env(safe-area-inset-top) + 22vh); }
+@media (max-width: 600px) { .countdown { font-size: 96px; padding-top: calc(env(safe-area-inset-top) + 23vh); } }
