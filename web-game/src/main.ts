@@ -213,7 +213,8 @@ if (!new URLSearchParams(location.search).has('demo')) preloadStory();
 function playStory(then: () => void, _autoplay = false) {
   const video = $<HTMLVideoElement>('story-video');
   const cap = $('story-cap');
-  const caps = portrait() ? CAPTIONS_M : CAPTIONS;
+  // The phone film is now a camera-moved cut of the same footage, so both use the same timings.
+  const caps = CAPTIONS;
   const src = portrait() ? 'intro_m.mp4' : 'intro.mp4';
   if (!video.src.endsWith(src)) video.src = src;
   storyEl.classList.remove('hidden');
