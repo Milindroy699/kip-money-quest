@@ -155,5 +155,40 @@
   "yaw": 0,
   "pitch": 0,
   "match": 1
+ },
+ "gate_fd": {
+  "yaw": 0,
+  "pitch": 0,
+  "match": 1
+ },
+ "gate_mf": {
+  "yaw": 0,
+  "pitch": 0,
+  "match": 1
+ },
+ "gate_bond": {
+  "yaw": 0,
+  "pitch": 0,
+  "match": 1
+ },
+ "gate_equity": {
+  "yaw": 0,
+  "pitch": 0,
+  "match": 1
+ },
+ "gate_reit": {
+  "yaw": 0,
+  "pitch": 0,
+  "match": 1
+ },
+ "gate_fno": {
+  "yaw": 0,
+  "pitch": 0,
+  "match": 1
+ },
+ "gate_aif": {
+  "yaw": 0,
+  "pitch": 0,
+  "match": 1
  }
 }

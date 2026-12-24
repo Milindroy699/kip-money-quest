@@ -406,6 +406,7 @@ const RaysShader = {
 
 export class World {
   clayFx = CLAY_FX;
+  private fnoGlow?: THREE.MeshBasicMaterial;
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(62, 1, 0.1, 400);
@@ -1527,7 +1528,7 @@ export class World {
 
   private make(kind: Ent['kind'], variant: number, label = ''): THREE.Object3D {
     const pool = (this.pools[kind] ??= []);
-    const reused = kind === 'chasm' || kind === 'scooter' ? undefined : pool.pop();
+    const reused = kind === 'chasm' || kind === 'scooter' || kind === 'gate' ? undefined : pool.pop(); // gates differ by investment kind
     if (reused) {
       reused.visible = true;
       return reused;
@@ -1558,12 +1559,14 @@ export class World {
       }
       case 'gate': {
         const w = LANE_W * 0.95;
-        const bank = model('gate_bank');
+        // Each investment kind has its own portico (blender/parts/gate_<kind>.json); F&O glows red.
+        const bank = (hasModel(('gate_' + label) as ModelName) ? model(('gate_' + label) as ModelName) : null) ?? model('gate_bank');
         if (bank) {
           // INVEST gate as a little bank portico (blender/parts/gate_bank.json); the green glow stays
           // so it still reads as "run through me" at a glance.
           g.add(bank);
-          const glow = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.1, 3.0), this.mats.gateGlow);
+          const glowMat = label === 'fno' ? (this.fnoGlow ??= Object.assign(this.mats.gateGlow.clone(), { color: new THREE.Color(0xff5a6e) })) : this.mats.gateGlow;
+          const glow = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.1, 3.0), glowMat);
           glow.position.set(0, 1.62, -0.3);
           glow.name = 'glow';
           g.add(glow);
@@ -1834,7 +1837,7 @@ export class World {
       live.add(e.id);
       let o = this.ents.get(e.id);
       if (!o) {
-        o = this.make(e.kind, e.variant, e.kind === 'chasm' ? String(jumpNeed(s.level)) : '');
+        o = this.make(e.kind, e.variant, e.kind === 'chasm' ? String(jumpNeed(s.level)) : e.kind === 'gate' ? (e.asset ?? 'fd') : '');
         o.userData.kind = e.kind;
         this.ents.set(e.id, o);
         prepare(o);

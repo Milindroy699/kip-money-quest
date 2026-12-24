@@ -19,14 +19,40 @@ export interface Ent {
   speed?: number;
   /** A visual variant (colour etc.). */
   variant: number;
+  /** INVEST gates: which investment this gate is. */
+  asset?: Asset;
 }
 
-export type EvKind = 'leap' | 'fell' | 'levelUp' | 'combo' | 'burst' | 'coin' | 'bank' | 'sale' | 'fee' | 'scooter' | 'jump' | 'lane' | 'caught' | 'finished' | 'booster' | 'blocked' | 'autoBank' | 'spot';
+export type EvKind = 'aifMin' | 'fno' | 'leap' | 'fell' | 'levelUp' | 'combo' | 'burst' | 'coin' | 'bank' | 'sale' | 'fee' | 'scooter' | 'jump' | 'lane' | 'caught' | 'finished' | 'booster' | 'blocked' | 'autoBank' | 'spot';
 export interface Ev {
   kind: EvKind;
   amount?: number;
   booster?: Booster;
+  /** Which investment a bank went into. */
+  asset?: Asset;
+  /** F&O: did the bet win? */
+  win?: boolean;
 }
+
+/**
+ * INVEST gates come in kinds, each behaving like the real thing (rates exaggerated for a 60 s
+ * game). New kinds unlock level by level, so the ideas arrive one at a time.
+ *   rate: growth per second · vol: how much the value wobbles (stocks) · min: pocket needed to enter.
+ */
+export type Asset = 'fd' | 'mf' | 'bond' | 'equity' | 'reit' | 'fno' | 'aif';
+export const ASSETS: Record<Asset, { label: string; rate: number; vol: number; min: number }> = {
+  fd: { label: 'BANK FD', rate: 0.003, vol: 0, min: 0 },
+  mf: { label: 'MUTUAL FUND', rate: 0.0055, vol: 0, min: 0 },
+  bond: { label: 'BONDS', rate: 0.0038, vol: 0, min: 0 },
+  equity: { label: 'STOCKS', rate: 0.0075, vol: 0.025, min: 0 },
+  reit: { label: 'REIT', rate: 0.005, vol: 0.004, min: 0 },
+  fno: { label: 'F&O', rate: 0, vol: 0, min: 0 },
+  aif: { label: 'AIF', rate: 0.01, vol: 0.01, min: 100 },
+};
+export const assetsFor = (level: number): Asset[] =>
+  level <= 1 ? ['fd', 'mf'] : level === 2 ? ['fd', 'mf', 'bond', 'equity'] : level === 3 ? ['fd', 'mf', 'bond', 'equity', 'reit', 'fno'] : ['fd', 'mf', 'bond', 'equity', 'reit', 'fno', 'aif'];
+/** F&O: roughly 3 in 10 bets win (SEBI found ~9 in 10 individual F&O traders lose money over a year). */
+export const FNO_WIN = 0.3;
 
 /** How long each booster lasts (seconds); the shield lasts until it blocks a hit. */
 export const BOOSTER_TIME: Record<Booster, number> = { magnet: 7, shield: 12, sip: 8 };
@@ -76,6 +102,10 @@ export interface State {
   jumpT: number;
   pocket: number;
   banked: number;
+  /** The banked money, split by investment kind (banked is their sum). */
+  holdings: Partial<Record<Asset, number>>;
+  /** A second random stream for market moves, so the road layout stays the same. */
+  rng2: () => number;
   /** 0 = caught, 1 = far ahead. */
   gap: number;
   coins: number;
@@ -157,6 +187,8 @@ export function createGame(seed: number, walkthrough = false): State {
     nextId: 1,
     events: [],
     rng: createRng(seed),
+    rng2: createRng(seed ^ 0x5bd1e995),
+    holdings: {},
     hurtT: 0,
     leap: false,
     boost: { magnet: 0, shield: 0, sip: 0 },
@@ -200,8 +232,12 @@ export function jumpHeight(s: State): number {
 }
 
 const add = (s: State, kind: Kind, lane: Lane, z: number, extra: Partial<Ent> = {}) => {
-  s.ents.push({ id: s.nextId++, kind, lane, z, done: false, variant: Math.floor(s.rng() * 8), ...extra });
+  const variant = Math.floor(s.rng() * 8);
+  // A gate's kind comes from its variant (no extra random draw, so the daily road stays the same).
+  const asset = kind === 'gate' ? (() => { const a = assetsFor(s.level); return a[variant % a.length]; })() : undefined;
+  s.ents.push({ id: s.nextId++, kind, lane, z, done: false, variant, ...(asset ? { asset } : {}), ...extra });
 };
+const holdingsTotal = (s: State) => Object.values(s.holdings).reduce((a, v) => a + (v ?? 0), 0);
 
 /** Lays out the next row of the road at s.nextRowAt (distance ahead of the start). */
 function spawnRow(s: State) {
@@ -322,7 +358,14 @@ export function step(s: State, dtRaw: number) {
   const melt = s.pocket * MELT_RATE * dt;
   s.pocket -= melt;
   s.melted += melt;
-  s.banked *= 1 + GROWTH_RATE * dt;
+  // Each investment grows at its own pace; stocks (and a little REIT/AIF) wobble up and down.
+  for (const k of Object.keys(s.holdings) as Asset[]) {
+    const a = ASSETS[k], v = s.holdings[k] ?? 0;
+    if (!v) continue;
+    const shock = a.vol ? (s.rng2() * 2 - 1) * a.vol * Math.sqrt(dt) * 3 : 0;
+    s.holdings[k] = Math.max(0, v * (1 + a.rate * dt + shock));
+  }
+  s.banked = holdingsTotal(s);
 
   // Boosters.
   s.boost.magnet = Math.max(0, s.boost.magnet - dt);
@@ -333,7 +376,8 @@ export function step(s: State, dtRaw: number) {
     if (s.autoBankT >= 1 && s.pocket >= 1) {
       s.autoBankT = 0;
       const amount = s.pocket;
-      s.banked += amount;
+      s.holdings.mf = (s.holdings.mf ?? 0) + amount; // a SIP invests in a mutual fund
+      s.banked = holdingsTotal(s);
       s.levelSaved += amount;
       s.pocket = 0;
       s.gap += 0.015;
@@ -401,14 +445,28 @@ export function step(s: State, dtRaw: number) {
         break;
       case 'gate': {
         e.done = true;
-        const amount = s.pocket;
-        s.banked += amount;
+        const asset: Asset = e.asset ?? 'fd';
+        let amount = s.pocket;
+        if (asset === 'aif' && amount < ASSETS.aif.min) {
+          // AIFs only take big investors: not enough in the pocket, so nothing is banked.
+          s.events.push({ kind: 'aifMin', amount: ASSETS.aif.min, asset });
+          break;
+        }
+        if (asset === 'fno' && amount > 0) {
+          // F&O: a leveraged bet. Usually you lose most of it; sometimes it doubles.
+          const win = s.rng2() < FNO_WIN;
+          const result = win ? amount * 2 : amount * 0.35;
+          s.events.push({ kind: 'fno', amount: Math.round(result - amount), win, asset });
+          amount = result;
+        }
+        s.holdings[asset] = (s.holdings[asset] ?? 0) + amount;
+        s.banked = holdingsTotal(s);
         s.levelSaved += amount;
         s.pocket = 0;
         s.banks++;
         s.boostMeter = Math.min(1, s.boostMeter + 0.12 + Math.min(amount, 80) * 0.004);
         s.gap += amount > 0 ? 0.05 + Math.min(amount, 120) * 0.0011 : 0.01;
-        s.events.push({ kind: 'bank', amount: Math.round(amount) });
+        s.events.push({ kind: 'bank', amount: Math.round(amount), asset });
         break;
       }
       case 'magnet':
@@ -449,7 +507,8 @@ export function step(s: State, dtRaw: number) {
     s.over = true;
     s.outcome = 'finished';
     // Anything still in your pocket at the end is banked (it's yours), after The Melt's share.
-    s.banked += s.pocket;
+    s.holdings.fd = (s.holdings.fd ?? 0) + s.pocket;
+    s.banked = holdingsTotal(s);
     s.pocket = 0;
     s.events.push({ kind: 'finished' });
   }

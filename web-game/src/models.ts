@@ -12,6 +12,7 @@ export const MODEL_HEIGHT = {
   lamp: 5.6, signal: 4.6, planter: 1.3, planters: 1.0, chai_cart: 2.7, kiosk: 3.4, bus_stop: 3.2,
   tree_flower: 6.5, tree_palm: 8.5, tree_street: 7.5, tree_compact: 5.8, bank: 13, casino: 14,
   flyover_break: 0, gate_bank: 4.32, fee_casino: 1.19, overpass: 0, ropeway: 0, gondola: 3.8, xmas_tree: 3.6, snowman: 1.7, gifts: 1.0, xmas_tree_big: 6.5, rider_xmas: 2.25,
+  gate_fd: 4.32, gate_mf: 4.32, gate_bond: 4.32, gate_equity: 4.32, gate_reit: 4.32, gate_fno: 4.32, gate_aif: 4.32,
 } as const;
 /** Set pieces built to the game's own layout in Blender: loaded at their real size and place. */
 const RAW = new Set<string>(['flyover_break', 'overpass', 'ropeway']);

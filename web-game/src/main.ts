@@ -1,4 +1,5 @@
 /** Beat The Melt: the loop, controls, HUD, sound, end screen and sharing. */
+import { ASSETS, type Asset } from './game';
 import { autopilot, beatBy, burst, jumpNeed, LEVEL_LEN, BOOSTER_TIME, COIN_VALUE, createGame, dailySeed, endWalkthrough, input, releaseSpot, score, SPOTS, step, type State } from './game';
 import * as THREE from 'three';
 
@@ -472,6 +473,17 @@ function nudge(key: string, text: string) {
   window.setTimeout(() => hintEl.classList.add('hidden'), 2600);
 }
 
+/** One line per investment kind, shown the first time a player puts money into it. */
+const ASSET_NUDGE: Record<Asset, string> = {
+  fd: '🏦 Bank FD: very safe, grows slowly and steadily.',
+  mf: '📊 Mutual Fund: many investments in one. Steady growth, better than an FD.',
+  bond: '📜 Bonds: you lend to a company or the government. Safe, a bit more than an FD.',
+  equity: '📈 Stocks: a share of a company. Grows most over time, but the value wobbles.',
+  reit: '🏢 REIT: own a slice of buildings and earn their rent.',
+  fno: '⚠️ F&O is a bet, not an investment: about 9 in 10 traders lose money.',
+  aif: '💎 AIF: big-money funds with the best returns, only for large savers.',
+};
+
 function handleEvents(s: State) {
   for (const e of s.events.splice(0)) {
     switch (e.kind) {
@@ -483,7 +495,8 @@ function handleEvents(s: State) {
       case 'bank':
         play('bank', 0.9);
         world.burst(0x5df2a8, 14);
-        toast(e.amount ? `BANKED +₹${e.amount}` : 'NOTHING TO BANK', '#148a55');
+        toast(e.amount ? `+₹${e.amount} → ${ASSETS[e.asset ?? 'fd'].label}` : 'NOTHING TO BANK', '#148a55');
+        if (e.amount && e.asset) nudge('asset_' + e.asset, ASSET_NUDGE[e.asset]);
         if (e.amount) lesson('gate');
         navigator.vibrate?.(30);
         break;
@@ -507,6 +520,23 @@ function handleEvents(s: State) {
         toast(`FEE −₹${e.amount}`, '#e23c3c');
         lesson('fee');
         navigator.vibrate?.(50);
+        break;
+      case 'fno':
+        if (e.win) {
+          play('celebrate', 0.6);
+          toast(`F&O BET WON +₹${e.amount}`, '#b8862a');
+        } else {
+          play('wrong', 0.8);
+          world.hurt();
+          toast(`F&O BET LOST −₹${Math.abs(e.amount ?? 0)}`, '#e23c3c');
+          navigator.vibrate?.(60);
+        }
+        nudge('fno_result', e.win ? '🎲 Lucky this time. Most F&O bets lose: SEBI found ~9 in 10 traders lose money.' : '🎲 That’s F&O: most bets lose. Safer gates grow your money for sure.');
+        break;
+      case 'aifMin':
+        play('wrong', 0.5);
+        toast(`AIF NEEDS ₹${e.amount}+ TO ENTER`, '#b8862a');
+        nudge('aif_min', '💎 AIFs only accept big investors. Save more before you aim for one.');
         break;
       case 'combo':
         play('correct', 0.9);
