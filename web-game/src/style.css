@@ -477,3 +477,8 @@ body:has(#lesson:not(.hidden)) .toast, body:has(#lesson:not(.hidden)) .hint { op
 /* Nudges: compact strip right under the Jump Fund bar, over the sky, never across the road. */
 .hint { top: calc(env(safe-area-inset-top) + 150px); font-size: 13px; padding: 7px 12px; max-width: min(88vw, 420px); }
 @media (pointer: coarse) and (max-width: 600px) { .hint { top: calc(env(safe-area-inset-top) + 146px); font-size: 12.5px; } }
+/* Nudges sit clear of the Jump Fund bar (a small gap below it, not touching). */
+.hint { top: calc(env(safe-area-inset-top) + 168px); }
+@media (pointer: coarse) and (max-width: 600px) { .hint { top: calc(env(safe-area-inset-top) + 164px); } }
+/* When the "JUMP FUND READY" badge is showing under the bar, nudges sit below it. */
+body:has(#jump-warn:not(.hidden)) .hint { top: calc(env(safe-area-inset-top) + 210px); }
