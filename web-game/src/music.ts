@@ -39,6 +39,15 @@ export class Music {
 
   private ensure() {
     if (this.ctx) return;
+    // iOS: play like media ("playback"), so the ring/silent switch doesn't mute the game (iOS 16.4+).
+    const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+    if (session) {
+      try {
+        session.type = 'playback';
+      } catch {
+        /* older iOS */
+      }
+    }
     const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = (this.ctx = new Ctx());
     const comp = ctx.createDynamicsCompressor();
