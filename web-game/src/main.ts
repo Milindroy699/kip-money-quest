@@ -457,6 +457,8 @@ let nudgeBusyUntil = 0;
 function nudge(key: string, text: string) {
   if (seenNudges.has(key) || demo) return;
   const now = performance.now();
+  // Wait for a big banner (LEVEL 2, 3X STREAK) or a lesson card to clear: never on top of each other.
+  if (document.querySelector('.big-banner') || lessonT > 0) return void window.setTimeout(() => nudge(key, text), 700);
   if (now < nudgeBusyUntil) return void window.setTimeout(() => nudge(key, text), nudgeBusyUntil - now + 150);
   seenNudges.add(key);
   try {
