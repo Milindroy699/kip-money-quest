@@ -1,0 +1,172 @@
+{
+ "name": "gifts",
+ "reference": "Three wrapped gift boxes with ribbons, ~1.1 m",
+ "size": {
+  "length": 120,
+  "width": 140,
+  "height": 112
+ },
+ "palette": {
+  "red": "#e23c3c",
+  "green": "#2f8f4e",
+  "gold": "#f6c94c",
+  "teal": "#2e8f9a",
+  "cream": "#fff4dc",
+  "white": "#fffaf0"
+ },
+ "parts": [
+  {
+   "id": "box1",
+   "type": "box",
+   "s": [
+    -40,
+    40
+   ],
+   "z": [
+    0,
+    60
+   ],
+   "w": 80,
+   "x": [
+    -28
+   ],
+   "colour": "red",
+   "attach": null,
+   "soft": 1,
+   "bevel": 5
+  },
+  {
+   "id": "rib1a",
+   "type": "box",
+   "s": [
+    -41,
+    41
+   ],
+   "z": [
+    0,
+    61
+   ],
+   "w": 10,
+   "x": [
+    -28
+   ],
+   "colour": "gold",
+   "attach": "box1",
+   "bevel": 1.5
+  },
+  {
+   "id": "rib1b",
+   "type": "box",
+   "s": [
+    -5,
+    5
+   ],
+   "z": [
+    0,
+    61
+   ],
+   "w": 82,
+   "x": [
+    -28
+   ],
+   "colour": "gold",
+   "attach": "box1",
+   "bevel": 1.5
+  },
+  {
+   "id": "box2",
+   "type": "box",
+   "s": [
+    -28,
+    28
+   ],
+   "z": [
+    0,
+    44
+   ],
+   "w": 56,
+   "x": [
+    40
+   ],
+   "colour": "teal",
+   "attach": "box1",
+   "soft": 1,
+   "bevel": 4
+  },
+  {
+   "id": "rib2",
+   "type": "box",
+   "s": [
+    -29,
+    29
+   ],
+   "z": [
+    0,
+    45
+   ],
+   "w": 8,
+   "x": [
+    40
+   ],
+   "colour": "cream",
+   "attach": "box2",
+   "bevel": 1.5
+  },
+  {
+   "id": "box3",
+   "type": "box",
+   "s": [
+    -26,
+    26
+   ],
+   "z": [
+    60,
+    104
+   ],
+   "w": 52,
+   "x": [
+    -26
+   ],
+   "colour": "green",
+   "attach": "box1",
+   "soft": 1,
+   "bevel": 4
+  },
+  {
+   "id": "rib3",
+   "type": "box",
+   "s": [
+    -27,
+    27
+   ],
+   "z": [
+    60,
+    105
+   ],
+   "w": 8,
+   "x": [
+    -26
+   ],
+   "colour": "white",
+   "attach": "box3",
+   "bevel": 1.5
+  },
+  {
+   "id": "bow",
+   "type": "sphere",
+   "s": 0,
+   "z": 108,
+   "r": 8,
+   "scale": [
+    1.6,
+    0.8,
+    0.7
+   ],
+   "x": [
+    -26
+   ],
+   "colour": "gold",
+   "attach": "box3"
+  }
+ ]
+}

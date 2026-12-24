@@ -22,6 +22,13 @@ const SKY_TOP = '#5b3f8c';
 const SKY_MID = '#f08a7e';
 const SKY_LOW = '#ffd39a';
 const FOG = 0xf6b48f;
+/** Christmas season (Dec 15 - Jan 6, or ?xmas=1 / ?xmas=0): snowfall and festive clay props. */
+const XMAS = (() => {
+  const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('xmas') : null;
+  if (q !== null) return q !== '0';
+  const d = new Date();
+  return (d.getMonth() === 11 && d.getDate() >= 15) || (d.getMonth() === 0 && d.getDate() <= 6);
+})();
 const MOBILE = typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 const SUN_DIR = new THREE.Vector3(-0.32, 0.1, -1).normalize();
 const ROAD_W = LANE_W * 3 + 1.6;
@@ -370,6 +377,7 @@ export class World {
   private sunV = new THREE.Vector3();
   private speedPass!: ShaderPass;
   private petals!: THREE.Points;
+  private snow: THREE.Points | null = null;
   private clouds: THREE.Mesh[] = [];
   /** Set pieces placed along the journey, by road distance from the start. */
   private placed: { at: number; obj: THREE.Object3D; animate?: (t: number) => void; len: number; side: number }[] = [];
@@ -699,6 +707,18 @@ export class World {
     pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     this.petals = new THREE.Points(pg, new THREE.PointsMaterial({ map: petalTex, size: 0.32, transparent: true, depthWrite: false, alphaTest: 0.1 }));
     s.add(this.petals);
+    if (XMAS) {
+      // Soft clay-white snowflakes, big and slow near the camera, drifting in the breeze.
+      const SN = MOBILE ? 1100 : 2200;
+      const sp = new Float32Array(SN * 3);
+      for (let i = 0; i < SN; i++) sp.set([rand(-18, 18), rand(0, 12), rand(-80, 8)], i * 3);
+      const sg = new THREE.BufferGeometry();
+      sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+      this.snow = new THREE.Points(sg, new THREE.PointsMaterial({ map: dot, size: 0.3, color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false }));
+      this.snow.userData.noShadow = true;
+      s.add(this.snow);
+      this.petals.visible = false;
+    }
 
     // Puffy clouds low in the sunset.
     const cloudTex = canvasTexture(256, 128, (g) => {
@@ -796,7 +816,7 @@ export class World {
       at(d + rand(0, 6), () => {
         // Street life: chai carts, newspaper kiosks, bus stops, postboxes, planters, dogs (no vehicles on the pavement).
         const side = Math.random() < 0.5 ? -1 : 1;
-        const kind = pick<ModelName | 'postbox'>(['chai_cart', 'kiosk', 'bus_stop', 'postbox', 'planters', 'dog', 'dog']);
+        const kind = pick<ModelName | 'postbox'>(XMAS ? ['snowman', 'gifts', 'snowman', 'chai_cart', 'kiosk', 'bus_stop', 'dog'] : ['chai_cart', 'kiosk', 'bus_stop', 'postbox', 'planters', 'dog', 'dog']);
         const turn = side < 0 ? 0.55 : -0.55;
         const g = (kind === 'postbox' ? null : model(kind, turn)) ?? new THREE.Group();
         if (!g.children.length) g.add(standee('postbox', side));
@@ -809,6 +829,18 @@ export class World {
       const marks = this.plan.filter((p) => p.at >= start && p.at < start + DISTRICT_LEN);
       const taken = (d: number, side: number) => marks.some((p) => p.side === side && Math.abs(p.at - d) < 14);
       for (let d = start + 80; d < start + 240; d += 7) for (const side of [-1, 1]) if (!taken(d, side)) at(d, () => ({ obj: this.bazaarStall(side), len: 6, side }));
+    }
+    if (XMAS) {
+      // A decorated clay Christmas tree every ~60 m, alternating sides, wherever the pavement is free.
+      for (let d = start + 55, k = 0; d < start + DISTRICT_LEN - 50; d += 60, k++) {
+        if (busy(d) || (di === 1 && d > start + 115 && d < start + 275)) continue;
+        const side = k % 2 ? 1 : -1;
+        at(d, () => {
+          const g = model('xmas_tree') ?? new THREE.Group();
+          g.position.set(side * (ROAD_W / 2 + 2.6), 0.25, 0);
+          return { obj: g, len: 3, side };
+        });
+      }
     }
     // Overhead crossings you run under: a flyover and a ropeway, in free stretches of each level.
     // Only landmarks and other crossings block a spot (stalls and street life sit inside the pillars).
@@ -1677,6 +1709,18 @@ export class World {
       pp.setXYZ(i, x, y, z);
     }
     pp.needsUpdate = true;
+    if (this.snow) {
+      const sp = this.snow.geometry.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < sp.count; i++) {
+        let y = sp.getY(i) - (1.1 + (i % 7) * 0.12) * dt;
+        let z = sp.getZ(i) + move;
+        const x = sp.getX(i) + Math.sin(t * 0.9 + i * 1.7) * 0.012 + 0.004;
+        if (y < 0) y = 12;
+        if (z > 8) z -= 88;
+        sp.setXYZ(i, x > 18 ? x - 36 : x, y, z);
+      }
+      sp.needsUpdate = true;
+    }
     for (const c of this.clouds) c.position.x = ((c.position.x + dt * 1.5 + 180) % 360) - 180;
 
     this.startLine.position.z += move;

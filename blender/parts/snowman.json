@@ -1,0 +1,179 @@
+{
+ "name": "snowman",
+ "reference": "Clay snowman ~1.8 m with hat, scarf and carrot",
+ "size": {
+  "length": 90,
+  "width": 90,
+  "height": 185
+ },
+ "palette": {
+  "snow": "#fbfbff",
+  "coal": "#2b2d33",
+  "carrot": "#ff8a1e",
+  "scarf": "#e23c3c",
+  "hat": "#2b2d33",
+  "band": "#2e8f9a"
+ },
+ "parts": [
+  {
+   "id": "base",
+   "type": "sphere",
+   "s": 0,
+   "z": 38,
+   "r": 42,
+   "scale": [
+    1,
+    1,
+    0.92
+   ],
+   "colour": "snow",
+   "attach": null
+  },
+  {
+   "id": "body",
+   "type": "sphere",
+   "s": 0,
+   "z": 96,
+   "r": 32,
+   "colour": "snow",
+   "attach": "base"
+  },
+  {
+   "id": "head",
+   "type": "sphere",
+   "s": 0,
+   "z": 142,
+   "r": 23,
+   "colour": "snow",
+   "attach": "body"
+  },
+  {
+   "id": "scarf",
+   "type": "pole",
+   "s": 0,
+   "z": [
+    113,
+    124
+   ],
+   "r": 25,
+   "x": [
+    0
+   ],
+   "colour": "scarf",
+   "attach": "head"
+  },
+  {
+   "id": "scarf_tail",
+   "type": "box",
+   "s": [
+    -26,
+    -18
+   ],
+   "z": [
+    88,
+    120
+   ],
+   "w": 12,
+   "x": [
+    14
+   ],
+   "colour": "scarf",
+   "attach": "scarf",
+   "soft": 1,
+   "bevel": 3
+  },
+  {
+   "id": "brim",
+   "type": "pole",
+   "s": 0,
+   "z": [
+    158,
+    163
+   ],
+   "r": 24,
+   "x": [
+    0
+   ],
+   "colour": "hat",
+   "attach": "head"
+  },
+  {
+   "id": "hat",
+   "type": "pole",
+   "s": 0,
+   "z": [
+    162,
+    186
+   ],
+   "r": 15,
+   "x": [
+    0
+   ],
+   "colour": "hat",
+   "attach": "brim"
+  },
+  {
+   "id": "hat_band",
+   "type": "pole",
+   "s": 0,
+   "z": [
+    163,
+    169
+   ],
+   "r": 15.6,
+   "x": [
+    0
+   ],
+   "colour": "band",
+   "attach": "hat"
+  },
+  {
+   "id": "nose",
+   "type": "cone",
+   "axis": "s",
+   "s": -21,
+   "z": 142,
+   "r": 4,
+   "len": 16,
+   "colour": "carrot",
+   "attach": "head"
+  },
+  {
+   "id": "eyes",
+   "type": "sphere",
+   "s": -20,
+   "z": 150,
+   "r": 3,
+   "x": [
+    -8,
+    8
+   ],
+   "colour": "coal",
+   "attach": "head"
+  },
+  {
+   "id": "buttons",
+   "type": "sphere",
+   "s": -31,
+   "z": 96,
+   "r": 3.5,
+   "x": [
+    0
+   ],
+   "colour": "coal",
+   "attach": "body"
+  },
+  {
+   "id": "buttons2",
+   "type": "sphere",
+   "s": -30,
+   "z": 108,
+   "r": 3.5,
+   "x": [
+    0
+   ],
+   "colour": "coal",
+   "attach": "body"
+  }
+ ]
+}

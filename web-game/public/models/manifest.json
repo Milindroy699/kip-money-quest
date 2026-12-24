@@ -129,5 +129,20 @@
   "yaw": 0,
   "pitch": 0,
   "match": 1
+ },
+ "xmas_tree": {
+  "yaw": 0,
+  "pitch": 0,
+  "match": 1
+ },
+ "snowman": {
+  "yaw": 0,
+  "pitch": 0,
+  "match": 1
+ },
+ "gifts": {
+  "yaw": 0,
+  "pitch": 0,
+  "match": 1
  }
 }

@@ -1,0 +1,552 @@
+{
+ "name": "xmas_tree",
+ "reference": "Clay Christmas tree in a pot, ~3.5 m (street decoration)",
+ "size": {
+  "length": 190,
+  "width": 190,
+  "height": 354
+ },
+ "palette": {
+  "pine": "#2f8f4e",
+  "pine2": "#3aa35c",
+  "trunk": "#7a5233",
+  "pot": "#c0392b",
+  "gold": "#f6c94c",
+  "red": "#e23c3c",
+  "white": "#fff4dc",
+  "blue": "#3f7fd6"
+ },
+ "parts": [
+  {
+   "id": "pot",
+   "type": "box",
+   "s": [
+    -40,
+    40
+   ],
+   "z": [
+    0,
+    45
+   ],
+   "w": 80,
+   "colour": "pot",
+   "attach": null,
+   "soft": 1,
+   "bevel": 8
+  },
+  {
+   "id": "pot_rim",
+   "type": "box",
+   "s": [
+    -45,
+    45
+   ],
+   "z": [
+    40,
+    52
+   ],
+   "w": 90,
+   "colour": "gold",
+   "attach": "pot",
+   "soft": 1,
+   "bevel": 4
+  },
+  {
+   "id": "trunk",
+   "type": "pole",
+   "s": 0,
+   "z": [
+    52,
+    80
+   ],
+   "r": 12,
+   "x": [
+    0
+   ],
+   "colour": "trunk",
+   "attach": "pot_rim"
+  },
+  {
+   "id": "tier1",
+   "type": "cone",
+   "s": 0,
+   "z": [
+    78,
+    190
+   ],
+   "r": 95,
+   "r2": 30,
+   "colour": "pine",
+   "attach": "trunk",
+   "soft": 1,
+   "bevel": 6,
+   "seg": 16
+  },
+  {
+   "id": "tier2",
+   "type": "cone",
+   "s": 0,
+   "z": [
+    165,
+    265
+   ],
+   "r": 75,
+   "r2": 20,
+   "colour": "pine2",
+   "attach": "tier1",
+   "soft": 1,
+   "bevel": 6,
+   "seg": 16
+  },
+  {
+   "id": "tier3",
+   "type": "cone",
+   "s": 0,
+   "z": [
+    240,
+    330
+   ],
+   "r": 52,
+   "r2": 4,
+   "colour": "pine",
+   "attach": "tier2",
+   "soft": 1,
+   "bevel": 5,
+   "seg": 16
+  },
+  {
+   "id": "star",
+   "type": "sphere",
+   "s": 0,
+   "z": 340,
+   "r": 14,
+   "scale": [
+    1,
+    0.45,
+    1
+   ],
+   "colour": "gold",
+   "attach": "tier3"
+  },
+  {
+   "id": "bauble0",
+   "type": "sphere",
+   "s": -36.8,
+   "z": 110,
+   "r": 7,
+   "x": [
+    63.7
+   ],
+   "colour": "red",
+   "attach": "tier1",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble1",
+   "type": "sphere",
+   "s": -73.6,
+   "z": 110,
+   "r": 7,
+   "x": [
+    0.0
+   ],
+   "colour": "gold",
+   "attach": "tier1",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble2",
+   "type": "sphere",
+   "s": -36.8,
+   "z": 110,
+   "r": 7,
+   "x": [
+    -63.7
+   ],
+   "colour": "white",
+   "attach": "tier1",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble3",
+   "type": "sphere",
+   "s": 36.8,
+   "z": 110,
+   "r": 7,
+   "x": [
+    -63.7
+   ],
+   "colour": "blue",
+   "attach": "tier1",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble4",
+   "type": "sphere",
+   "s": 73.6,
+   "z": 110,
+   "r": 7,
+   "x": [
+    -0.0
+   ],
+   "colour": "red",
+   "attach": "tier1",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble5",
+   "type": "sphere",
+   "s": 36.8,
+   "z": 110,
+   "r": 7,
+   "x": [
+    63.7
+   ],
+   "colour": "gold",
+   "attach": "tier1",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble6",
+   "type": "sphere",
+   "s": -23.9,
+   "z": 150,
+   "r": 7,
+   "x": [
+    41.4
+   ],
+   "colour": "white",
+   "attach": "tier1",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble7",
+   "type": "sphere",
+   "s": -47.8,
+   "z": 150,
+   "r": 7,
+   "x": [
+    0.0
+   ],
+   "colour": "blue",
+   "attach": "tier1",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble8",
+   "type": "sphere",
+   "s": -23.9,
+   "z": 150,
+   "r": 7,
+   "x": [
+    -41.4
+   ],
+   "colour": "red",
+   "attach": "tier1",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble9",
+   "type": "sphere",
+   "s": 23.9,
+   "z": 150,
+   "r": 7,
+   "x": [
+    -41.4
+   ],
+   "colour": "gold",
+   "attach": "tier1",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble10",
+   "type": "sphere",
+   "s": 47.8,
+   "z": 150,
+   "r": 7,
+   "x": [
+    -0.0
+   ],
+   "colour": "white",
+   "attach": "tier1",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble11",
+   "type": "sphere",
+   "s": 23.9,
+   "z": 150,
+   "r": 7,
+   "x": [
+    41.4
+   ],
+   "colour": "blue",
+   "attach": "tier1",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble12",
+   "type": "sphere",
+   "s": -32.7,
+   "z": 195,
+   "r": 7,
+   "x": [
+    46.7
+   ],
+   "colour": "red",
+   "attach": "tier2",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble13",
+   "type": "sphere",
+   "s": -56.8,
+   "z": 195,
+   "r": 7,
+   "x": [
+    -5.0
+   ],
+   "colour": "gold",
+   "attach": "tier2",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble14",
+   "type": "sphere",
+   "s": -24.1,
+   "z": 195,
+   "r": 7,
+   "x": [
+    -51.7
+   ],
+   "colour": "white",
+   "attach": "tier2",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble15",
+   "type": "sphere",
+   "s": 32.7,
+   "z": 195,
+   "r": 7,
+   "x": [
+    -46.7
+   ],
+   "colour": "blue",
+   "attach": "tier2",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble16",
+   "type": "sphere",
+   "s": 56.8,
+   "z": 195,
+   "r": 7,
+   "x": [
+    5.0
+   ],
+   "colour": "red",
+   "attach": "tier2",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble17",
+   "type": "sphere",
+   "s": 24.1,
+   "z": 195,
+   "r": 7,
+   "x": [
+    51.7
+   ],
+   "colour": "gold",
+   "attach": "tier2",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble18",
+   "type": "sphere",
+   "s": -19.5,
+   "z": 232,
+   "r": 7,
+   "x": [
+    31.2
+   ],
+   "colour": "white",
+   "attach": "tier2",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble19",
+   "type": "sphere",
+   "s": -31.2,
+   "z": 232,
+   "r": 7,
+   "x": [
+    -19.5
+   ],
+   "colour": "blue",
+   "attach": "tier2",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble20",
+   "type": "sphere",
+   "s": 19.5,
+   "z": 232,
+   "r": 7,
+   "x": [
+    -31.2
+   ],
+   "colour": "red",
+   "attach": "tier2",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble21",
+   "type": "sphere",
+   "s": 31.2,
+   "z": 232,
+   "r": 7,
+   "x": [
+    19.5
+   ],
+   "colour": "gold",
+   "attach": "tier2",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble22",
+   "type": "sphere",
+   "s": -21.1,
+   "z": 275,
+   "r": 7,
+   "x": [
+    30.1
+   ],
+   "colour": "white",
+   "attach": "tier3",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble23",
+   "type": "sphere",
+   "s": -30.1,
+   "z": 275,
+   "r": 7,
+   "x": [
+    -21.1
+   ],
+   "colour": "blue",
+   "attach": "tier3",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble24",
+   "type": "sphere",
+   "s": 21.1,
+   "z": 275,
+   "r": 7,
+   "x": [
+    -30.1
+   ],
+   "colour": "red",
+   "attach": "tier3",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble25",
+   "type": "sphere",
+   "s": 30.1,
+   "z": 275,
+   "r": 7,
+   "x": [
+    21.1
+   ],
+   "colour": "gold",
+   "attach": "tier3",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble26",
+   "type": "sphere",
+   "s": -8.6,
+   "z": 305,
+   "r": 7,
+   "x": [
+    18.3
+   ],
+   "colour": "white",
+   "attach": "tier3",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble27",
+   "type": "sphere",
+   "s": -18.3,
+   "z": 305,
+   "r": 7,
+   "x": [
+    -8.6
+   ],
+   "colour": "blue",
+   "attach": "tier3",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble28",
+   "type": "sphere",
+   "s": 8.6,
+   "z": 305,
+   "r": 7,
+   "x": [
+    -18.3
+   ],
+   "colour": "red",
+   "attach": "tier3",
+   "seg": 8,
+   "rings": 5
+  },
+  {
+   "id": "bauble29",
+   "type": "sphere",
+   "s": 18.3,
+   "z": 305,
+   "r": 7,
+   "x": [
+    8.6
+   ],
+   "colour": "gold",
+   "attach": "tier3",
+   "seg": 8,
+   "rings": 5
+  }
+ ]
+}

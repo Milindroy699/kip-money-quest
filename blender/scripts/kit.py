@@ -182,7 +182,7 @@ class Builder:
     def t_sphere(self, p):
         sx, sy, sz = p.get("scale", [1, 1, 1])
         for x in p.get("x", [0]):
-            bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=10, radius=self.m(p["r"]),
+            bpy.ops.mesh.primitive_uv_sphere_add(segments=p.get("seg", 18), ring_count=p.get("rings", 10), radius=self.m(p["r"]),
                                                  location=(self.m(x), self.y(p["s"]), self.m(p["z"])))
             o = bpy.context.active_object
             o.scale = (sx, sy, sz)
@@ -261,6 +261,18 @@ class Builder:
             o.rotation_mode = "QUATERNION"
             o.rotation_quaternion = d.to_track_quat("Z", "Y")
             self._finish(p, o, bevel_cm=0)
+
+    def t_cone(self, p):
+        """A cone (tree tiers, carrot nose, hat). axis: "z" (up) or "s" (pointing forward)."""
+        for x in p.get("x", [0]):
+            if p.get("axis", "z") == "z":
+                z0, z1 = p["z"]
+                bpy.ops.mesh.primitive_cone_add(vertices=p.get("seg", 20), radius1=self.m(p["r"]), radius2=self.m(p.get("r2", 0)),
+                                                depth=self.m(z1 - z0), location=(self.m(x), self.y(p["s"]), self.m((z0 + z1) / 2)))
+            else:
+                bpy.ops.mesh.primitive_cone_add(vertices=p.get("seg", 12), radius1=self.m(p["r"]), radius2=0, depth=self.m(p["len"]),
+                                                location=(self.m(x), self.y(p["s"] - p["len"] / 2), self.m(p["z"])), rotation=(math.radians(90), 0, 0))
+            self._finish(p, bpy.context.active_object, bevel_cm=p.get("bevel", 2))
 
     def t_pole(self, p):
         z0, z1 = p["z"]
