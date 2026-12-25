@@ -52,16 +52,13 @@ export async function loadModels(): Promise<void> {
                   // velvety sheen on the edges like real modelling clay.
                   const std = m.material as THREE.MeshStandardMaterial;
                   if (std.name === 'clay_palette') {
-                    m.material = new THREE.MeshPhysicalMaterial({
-                      name: 'clay_palette',
-                      map: std.map,
-                      vertexColors: !!m.geometry.getAttribute('color'),
-                      roughness: 0.62,
-                      sheen: 0.8,
-                      sheenRoughness: 0.55,
-                      sheenColor: new THREE.Color(0xfff1e2),
-                      envMapIntensity: 0.9,
-                    });
+                    // Phones: the plain standard material (the velvet sheen costs a lot per pixel);
+                    // the clay shader's rim light keeps the soft edges.
+                    const phone = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+                    const base = { name: 'clay_palette', map: std.map, vertexColors: !!m.geometry.getAttribute('color'), roughness: 0.62, envMapIntensity: 0.9 };
+                    m.material = phone
+                      ? new THREE.MeshStandardMaterial(base)
+                      : new THREE.MeshPhysicalMaterial({ ...base, sheen: 0.8, sheenRoughness: 0.55, sheenColor: new THREE.Color(0xfff1e2) });
                     return;
                   }
                   // Projection-painted models (material 'clay') read dull in shade: let their paint glow a little.

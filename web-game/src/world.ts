@@ -29,6 +29,12 @@ const XMAS = (() => {
   const d = new Date();
   return (d.getMonth() === 11 && d.getDate() >= 15) || (d.getMonth() === 0 && d.getDate() <= 6);
 })();
+const ANDROID = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+/** Budget phones (few cores or little memory): start at the lightest settings. */
+const LOW_END =
+  typeof navigator !== 'undefined' &&
+  ANDROID &&
+  ((navigator.hardwareConcurrency ?? 8) <= 4 || ((navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 8) <= 4);
 const MOBILE = typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
 const SUN_DIR = new THREE.Vector3(-0.32, 0.1, -1).normalize();
 const ROAD_W = LANE_W * 3 + 1.6;
@@ -1207,14 +1213,16 @@ export class World {
    * Adaptive quality: watches the frame time and steps quality down on slow devices (resolution,
    * then bloom, then speed blur, then shadows), and back up a notch if there's lots of headroom.
    */
-  private quality = MOBILE ? 3 : 4; // phones start a notch down and climb if there's headroom
+  // iPhones start a notch down, Android two, budget Android at the lightest; all climb if there's headroom.
+  private quality = LOW_END ? 1 : ANDROID ? 2 : MOBILE ? 3 : 4;
   private ftAvg = 16;
   private qTimer = 0;
   private baseRatio = Math.min(window.devicePixelRatio, MOBILE ? 1.5 : 2);
   adapt(dt: number) {
-    this.ftAvg += (Math.min(dt * 1000, 100) - this.ftAvg) * 0.08;
+    this.ftAvg += (Math.min(dt * 1000, 100) - this.ftAvg) * 0.12;
     this.qTimer += dt;
-    if (this.qTimer < 1.2) return;
+    // React fast when it's clearly struggling (under ~40 fps), a bit slower for mild dips.
+    if (this.qTimer < (this.ftAvg > 26 ? 0.5 : 1.2)) return;
     if (this.ftAvg > 21 && this.quality > 0) {
       this.quality--;
       this.qTimer = 0;
@@ -1235,10 +1243,18 @@ export class World {
     this.speedPass.enabled = q >= 2;
     // Never switch shadows off outright: that recompiles every shader mid-run (a visible hitch).
     // At the lowest tier they just stop re-rendering.
-    this.renderer.shadowMap.autoUpdate = q >= 1;
+    this.renderer.shadowMap.autoUpdate = q >= 2 || (q === 1 && !LOW_END);
     this.grass.mesh.visible = q >= (MOBILE ? 3 : 2);
     this.bushes.mesh.visible = q >= (MOBILE ? 2 : 1);
     this.grade.uniforms.uRich.value = q >= 1 ? 1 : 0.5;
+    // Lightest tiers: fewer particles, no clay surface detail.
+    const pc = this.petals.geometry.attributes.position.count;
+    this.petals.geometry.setDrawRange(0, q >= 2 ? pc : Math.floor(pc / 3));
+    if (this.snow) {
+      const sc = this.snow.geometry.attributes.position.count;
+      this.snow.geometry.setDrawRange(0, q >= 3 ? sc : q === 2 ? Math.floor(sc / 2) : Math.floor(sc / 3));
+    }
+    CLAY_FX.value = q >= 2 ? 1 : 0;
     this.renderer.shadowMap.needsUpdate = true;
     this.resize(window.innerWidth, window.innerHeight);
   }
@@ -1802,7 +1818,8 @@ export class World {
 
     // Petals drift down and back past you.
     const pp = this.petals.geometry.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < pp.count; i++) {
+    const pn = Math.min(pp.count, this.petals.geometry.drawRange.count);
+    for (let i = 0; i < pn; i++) {
       let y = pp.getY(i) - 0.9 * dt;
       let z = pp.getZ(i) + move;
       const x = pp.getX(i) + Math.sin(t * 2 + i) * 0.01;
@@ -1813,7 +1830,8 @@ export class World {
     pp.needsUpdate = true;
     if (this.snow) {
       const sp = this.snow.geometry.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < sp.count; i++) {
+      const sn = Math.min(sp.count, this.snow.geometry.drawRange.count); // only the flakes being drawn
+      for (let i = 0; i < sn; i++) {
         let y = sp.getY(i) - (1.1 + (i % 7) * 0.12) * dt;
         let z = sp.getZ(i) + move;
         const x = sp.getX(i) + Math.sin(t * 0.9 + i * 1.7) * 0.012 + 0.004;
@@ -1994,7 +2012,10 @@ export class World {
     ru.uAmt.value = (this.camera.aspect < 0.8 ? 0.55 : 1) * (this.sunV.z < 1 ? 1 - THREE.MathUtils.smoothstep(off, 1.1, 1.8) : 0);
     this.grass.uniforms.uTime.value = t % 1000;
     this.bushes.uniforms.uTime.value = t % 1000;
-    this.composer.render();
+    // Lightest tiers draw straight to the screen: no glow, grade or blur passes (the renderer
+    // still applies the ACES tone mapping itself), which saves several full-screen passes.
+    if (this.quality <= 1) this.renderer.render(this.scene, this.camera);
+    else this.composer.render();
   }
 
   /** The idle-menu fly-by: the street drifting past with no one on it. */
