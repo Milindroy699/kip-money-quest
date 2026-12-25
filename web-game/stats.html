@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>Beat The Melt · live stats</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&family=Bungee&display=swap" rel="stylesheet" />
+    <style>
+      :root { --ink: #1e2a3a; --muted: #5b6676; --line: #eadfcb; --card: #fffdf8; --bg: #fff8ec; --bar: #2f8f83; }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--ink); font: 500 15px/1.45 Inter, system-ui, sans-serif; }
+      main { max-width: 980px; margin: 0 auto; padding: 24px 18px 48px; }
+      header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+      h1 { margin: 0; font: 400 24px Bungee, sans-serif; color: #154b53; }
+      .sub { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+      .refresh { display: flex; align-items: center; gap: 10px; }
+      #updated { color: var(--muted); font-size: 13px; }
+      button { font: 400 15px Bungee, sans-serif; background: #f6c94c; color: #154b53; border: 0; border-bottom: 4px solid #b8902a; border-radius: 12px; padding: 10px 16px; cursor: pointer; }
+      button:disabled { opacity: .6; cursor: progress; }
+      .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
+      .kpi, .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; }
+      .kpi span { display: block; color: var(--muted); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; }
+      .kpi b { display: block; font: 800 30px Inter, sans-serif; margin-top: 2px; }
+      .kpi small { color: var(--muted); font-size: 12px; }
+      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .card h2 { margin: 0 0 10px; font-size: 15px; font-weight: 800; }
+      .wide { grid-column: 1 / -1; }
+      .days { display: flex; align-items: flex-end; gap: 6px; height: 170px; padding-top: 20px; }
+      .day { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0; position: relative; }
+      .day i { display: block; width: 100%; max-width: 34px; background: var(--bar); border-radius: 4px 4px 0 0; min-height: 2px; }
+      .day em { font-style: normal; font-size: 12px; font-weight: 700; margin-bottom: 3px; }
+      .day small { font-size: 11px; color: var(--muted); margin-top: 4px; white-space: nowrap; }
+      table { width: 100%; border-collapse: collapse; font-size: 14px; }
+      th { text-align: left; color: var(--muted); font-size: 12px; font-weight: 700; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+      td { padding: 6px; border-bottom: 1px solid #f3ead9; }
+      td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+      .note { color: var(--muted); font-size: 12.5px; margin-top: 16px; }
+      .err { background: #ffe9e3; border: 1px solid #f3b6a6; padding: 10px 14px; border-radius: 12px; margin-bottom: 12px; }
+      @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <h1>Beat The Melt · live stats</h1>
+          <p class="sub">Scores players posted to the daily leaderboards, read live.</p>
+        </div>
+        <div class="refresh"><span id="updated">Loading…</span><button id="refresh">↻ Refresh</button></div>
+      </header>
+      <div id="error" class="err" hidden></div>
+      <section class="kpis">
+        <div class="kpi"><span>Scores posted</span><b id="k-total">–</b><small id="k-today"></small></div>
+        <div class="kpi"><span>Players (names)</span><b id="k-players">–</b><small>distinct names</small></div>
+        <div class="kpi"><span>Best score</span><b id="k-best">–</b><small id="k-best-who"></small></div>
+        <div class="kpi"><span>Median score</span><b id="k-median">–</b><small>of all posted</small></div>
+      </section>
+      <section class="grid">
+        <div class="card wide"><h2>Scores posted per day</h2><div id="days" class="days"></div></div>
+        <div class="card"><h2>Top 10 all time</h2><table><thead><tr><th>#</th><th>Name</th><th>Day</th><th class="n">Score</th></tr></thead><tbody id="top"></tbody></table></div>
+        <div class="card"><h2>Latest 10</h2><table><thead><tr><th>When (IST)</th><th>Name</th><th class="n">Score</th></tr></thead><tbody id="latest"></tbody></table></div>
+      </section>
+      <p class="note">Only runs where the player typed a name and pressed POST are here. Plays that weren't posted show up in Google Analytics (the <code>run_end</code> event), not on this page.</p>
+    </main>
+    <script type="module" src="/src/stats.ts"></script>
+  </body>
+</html>
