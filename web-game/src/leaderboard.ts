@@ -70,3 +70,72 @@ export async function sendReflection(answer: string, level: number, outcome: str
   });
   return res.ok;
 }
+
+export interface BoardRow extends Row {
+  /** The day's track (YYYYMMDD) the score was posted on. */
+  day: number;
+}
+export interface Boards {
+  today: BoardRow[];
+  allTime: BoardRow[];
+  /** Social proof: scores posted since launch, today, and distinct names. */
+  total: number;
+  todayCount: number;
+  players: number;
+}
+
+const LAUNCH = Date.UTC(2026, 11, 20); // the global board went live on 20 Dec 2026
+let cache: { at: number; seed: number; p: Promise<Boards> } | null = null;
+
+async function dayRows(seed: number): Promise<BoardRow[]> {
+  const out: BoardRow[] = [];
+  let token = '';
+  do {
+    const res = await fetch(`${BASE}/btmDays/${seed}/scores?key=${KEY}&pageSize=300&mask.fieldPaths=name&mask.fieldPaths=score&mask.fieldPaths=coins${token ? `&pageToken=${token}` : ''}`);
+    if (!res.ok) throw new Error(`leaderboard ${res.status}`);
+    const body = (await res.json()) as { documents?: { fields: Record<string, { stringValue?: string; integerValue?: string }> }[]; nextPageToken?: string };
+    for (const d of body.documents ?? []) out.push({ name: d.fields.name?.stringValue ?? '?', score: Number(d.fields.score?.integerValue ?? 0), coins: Number(d.fields.coins?.integerValue ?? 0), day: seed });
+    token = body.nextPageToken ?? '';
+  } while (token && out.length < 3000);
+  return out;
+}
+
+/**
+ * Today's board plus an all-time board, merged from every day's board since launch (the rules
+ * only allow reading the daily boards). Cached for a minute; pass fresh after posting a score.
+ */
+export function boards(seed: number, fresh = false): Promise<Boards> {
+  if (!leaderboardOn) return Promise.resolve({ today: [], allTime: [], total: 0, todayCount: 0, players: 0 });
+  if (!fresh && cache && cache.seed === seed && Date.now() - cache.at < 60_000) return cache.p;
+  const p = (async () => {
+    const days: number[] = [];
+    const end = Date.UTC(Math.floor(seed / 10000), (Math.floor(seed / 100) % 100) - 1, seed % 100);
+    for (let t = LAUNCH; t <= end; t += 86_400_000) {
+      const d = new Date(t);
+      days.push(d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate());
+    }
+    if (!days.includes(seed)) days.push(seed);
+    const per = await Promise.all(days.map((d) => dayRows(d).catch(() => [] as BoardRow[])));
+    const all = per.flat();
+    const byScore = (a: BoardRow, b: BoardRow) => b.score - a.score;
+    const today = all.filter((r) => r.day === seed).sort(byScore);
+    return {
+      today,
+      allTime: [...all].sort(byScore),
+      total: all.length,
+      todayCount: today.length,
+      players: new Set(all.map((r) => r.name.trim().toLowerCase())).size,
+    };
+  })();
+  cache = { at: Date.now(), seed, p };
+  p.catch(() => (cache = null));
+  return p;
+}
+
+/** Which board to open on: all time when today is quiet, so the board never looks empty. */
+export const preferAllTime = (b: Boards) => b.todayCount < 3 && b.total > b.todayCount;
+
+export function proofLine(b: Boards): string {
+  if (!b.total) return '';
+  return `🔥 ${b.players.toLocaleString('en-IN')} ${b.players === 1 ? 'saver' : 'savers'} on the board${b.todayCount ? ` · ${b.todayCount} today` : ''}`;
+}

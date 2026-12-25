@@ -116,6 +116,7 @@
         <button id="play" class="pbtn go">START RUN</button>
         <button id="board-open" class="pbtn board">🏆 LEADERBOARD</button>
         <p id="best-line" class="best"></p>
+        <p id="poster-proof" class="poster-proof"></p>
         <p id="challenge-line" class="challenge hidden"></p>
         <button id="story-replay" class="story-link">▶ Watch the story</button>
         <p id="credits" class="credits">MADE BY MILIND · <a href="tel:+918777074677">+91 87770 74677</a></p>
@@ -126,8 +127,10 @@
     <!-- Leaderboard -->
     <section id="board" class="panel hidden">
       <div class="card">
-        <p class="kicker">GLOBAL LEADERBOARD · TODAY</p>
+        <p class="kicker">GLOBAL LEADERBOARD</p>
         <h2>Top savers</h2>
+        <div class="lb-tabs" role="tablist"><button data-board="today" role="tab">TODAY</button><button data-board="all" role="tab">ALL TIME</button></div>
+        <p id="board-proof" class="lb-proof"></p>
         <ol id="board-list" class="board-list"><li class="muted">Loading…</li></ol>
         <button id="board-close" class="btn primary">Back</button>
       </div>
@@ -168,6 +171,7 @@
       <div class="end-right">
         <div id="live-board" class="live-board">
           <div class="lb-head">🏆 LEADERBOARD <span><i></i> LIVE</span></div>
+          <div class="lb-tabs dark" role="tablist"><button data-board="today" role="tab">TODAY</button><button data-board="all" role="tab">ALL TIME</button></div>
           <ol id="lb-rows"><li class="gap">Loading…</li></ol>
           <div id="lb-proj" class="lb-proj"></div>
           <form id="submit" class="submit">

@@ -3,7 +3,7 @@ import { ASSETS, type Asset } from './game';
 import { autopilot, beatBy, burst, jumpNeed, LEVEL_LEN, BOOSTER_TIME, COIN_VALUE, createGame, dailySeed, endWalkthrough, input, releaseSpot, score, SPOTS, step, type State } from './game';
 import * as THREE from 'three';
 
-import { cleanContact, cleanName, joinWaitlist, leaderboardOn, sendReflection, submitScore, topScores } from './leaderboard';
+import { boards, type BoardRow, type Boards, cleanContact, cleanName, joinWaitlist, leaderboardOn, preferAllTime, proofLine, sendReflection, submitScore } from './leaderboard';
 import { initAnalytics, track } from './analytics';
 import { loadModels } from './models';
 import { Music } from './music';
@@ -892,6 +892,15 @@ try {
 } catch {
   /* ignore */
 }
+const dayShort = (d: number) => new Date(Date.UTC(Math.floor(d / 10000), (Math.floor(d / 100) % 100) - 1, d % 100)).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+/** Which board each view shows: 'today' | 'all'; null = pick (all time when today is quiet). */
+let boardTab: 'today' | 'all' | null = null;
+let endTab: 'today' | 'all' | null = null;
+const markTabs = (root: HTMLElement, tab: 'today' | 'all') =>
+  root.querySelectorAll<HTMLButtonElement>('.lb-tabs button').forEach((btn) => {
+    btn.classList.toggle('on', btn.dataset.board === tab);
+    btn.setAttribute('aria-selected', String(btn.dataset.board === tab));
+  });
 async function showBoard(highlight?: string) {
   boardPanel.classList.remove('hidden');
   const list = $('board-list');
@@ -901,19 +910,30 @@ async function showBoard(highlight?: string) {
     return;
   }
   try {
-    const rows = await topScores(seed, 25);
-    list.innerHTML = rows.length ? '' : '<li class="muted">No scores yet today. Be the first!</li>';
+    const b = await boards(seed);
+    const tab = boardTab ?? (preferAllTime(b) ? 'all' : 'today');
+    markTabs(boardPanel, tab);
+    $('board-proof').textContent = proofLine(b);
+    const rows = (tab === 'all' ? b.allTime : b.today).slice(0, 25);
+    list.innerHTML = rows.length ? '' : `<li class="muted">${tab === 'today' ? 'No scores yet today. Be the first!' : 'No scores yet. Be the first!'}</li>`;
     rows.forEach((r, i) => {
       const li = document.createElement('li');
       if (highlight && r.name === highlight) li.className = 'me';
-      li.innerHTML = `<span class="pos">${i + 1}</span><span></span><span>₹${r.score}</span>`;
+      li.innerHTML = `<span class="pos">${i + 1}</span><span></span><span>₹${r.score.toLocaleString('en-IN')}</span>`;
       li.children[1].textContent = r.name;
+      if (tab === 'all') li.children[1].insertAdjacentHTML('beforeend', `<small>${dayShort(r.day)}</small>`);
       list.appendChild(li);
     });
   } catch {
     list.innerHTML = '<li class="muted">Couldn’t load the leaderboard. Check your connection.</li>';
   }
 }
+boardPanel.querySelectorAll<HTMLButtonElement>('.lb-tabs button').forEach((btn) =>
+  btn.addEventListener('click', () => {
+    boardTab = btn.dataset.board as 'today' | 'all';
+    void showBoard(myName);
+  }),
+);
 $('board-open').addEventListener('click', () => showBoard(myName));
 $('board-close').addEventListener('click', () => boardPanel.classList.add('hidden'));
 $<HTMLInputElement>('name').value = myName;
@@ -940,9 +960,13 @@ $<HTMLFormElement>('submit').addEventListener('submit', async (ev) => {
     form.classList.remove('hidden');
     return;
   }
-  const rows = await topScores(seed, 100).catch(() => [] as { name: string; score: number }[]);
-  const pos = rows.findIndex((r) => r.name === name && r.score === score(g)) + 1;
-  rank.textContent = pos ? `You’re #${pos} on today’s global board! 🏆 Tap to see it.` : 'Posted! Tap to see the leaderboard.';
+  const b = await boards(seed, true).catch(() => null);
+  const find = (rows: BoardRow[]) => rows.findIndex((r) => r.name === name && r.score === score(g) && r.day === seed) + 1;
+  const pos = b ? find(b.today) : 0;
+  const ever = b ? find(b.allTime) : 0;
+  rank.textContent = pos
+    ? `You’re #${pos} today${ever ? ` and #${ever} of all time` : ''}! 🏆 Tap to see the board.`
+    : 'Posted! Tap to see the leaderboard.';
   void liveBoard(score(g), name);
   rank.onclick = () => showBoard(name);
 });
@@ -996,15 +1020,19 @@ async function liveBoard(sc: number, postedAs?: string) {
     $('lb-rows').innerHTML = '<li class="gap">The global board opens soon.</li>';
     return;
   }
-  let rows: { name: string; score: number }[] = [];
+  let b: Boards;
   try {
-    rows = await topScores(seed, 100);
+    b = await boards(seed, !!postedAs);
   } catch {
     $('lb-rows').innerHTML = '<li class="gap">The global board opens soon. Your best is saved on this device.</li>';
     return;
   }
+  lastEnd = { sc, postedAs };
+  const tab = endTab ?? (preferAllTime(b) ? 'all' : 'today');
+  markTabs(panel, tab);
   panel.classList.remove('hidden');
-  const all = postedAs ? rows : [...rows, { name: 'YOU', score: sc }].sort((a, b) => b.score - a.score);
+  const rows: { name: string; score: number; day?: number }[] = tab === 'all' ? b.allTime : b.today;
+  const all = postedAs ? rows : [...rows, { name: 'YOU', score: sc, day: seed }].sort((x, y) => y.score - x.score);
   const me = postedAs ? all.findIndex((r) => r.name === postedAs && r.score === sc) : all.findIndex((r) => r.name === 'YOU' && r.score === sc);
   const list = $('lb-rows');
   list.innerHTML = '';
@@ -1013,6 +1041,8 @@ async function liveBoard(sc: number, postedAs?: string) {
     if (i === me) li.className = 'you';
     li.innerHTML = `<span>${i + 1}</span><span></span><span>${all[i].score.toLocaleString('en-IN')}</span>`;
     li.children[1].textContent = i === me && !postedAs ? 'YOU · UNSAVED' : all[i].name;
+    const d = all[i].day;
+    if (tab === 'all' && d && i !== me) li.children[1].insertAdjacentHTML('beforeend', `<small>${dayShort(d)}</small>`);
     list.appendChild(li);
   };
   for (let i = 0; i < Math.min(3, all.length); i++) add(i);
@@ -1024,8 +1054,23 @@ async function liveBoard(sc: number, postedAs?: string) {
   }
   for (let i = Math.max(3, me - 1); i <= Math.min(all.length - 1, me + 1); i++) add(i);
   const ahead = me > 0 ? all[me - 1] : null;
-  $('lb-proj').textContent = me < 0 ? '' : `${postedAs ? 'RANK' : 'PROJECTED'} #${me + 1}${ahead ? ` · ${(ahead.score - sc).toLocaleString('en-IN')} PTS BEHIND #${me}` : ' · TOP OF THE BOARD! 👑'}`;
+  const where = tab === 'all' ? ' ALL TIME' : ' TODAY';
+  $('lb-proj').textContent = me < 0 ? '' : `${postedAs ? 'RANK' : 'PROJECTED'} #${me + 1}${where}${ahead ? ` · ${(ahead.score - sc).toLocaleString('en-IN')} PTS BEHIND #${me}` : ' · TOP OF THE BOARD! 👑'}`;
+  const proof = proofLine(b);
+  if (proof) $('lb-proj').insertAdjacentHTML('beforeend', `<small class="lb-proof-end">${proof}</small>`);
 }
+let lastEnd: { sc: number; postedAs?: string } | null = null;
+$('live-board').querySelectorAll<HTMLButtonElement>('.lb-tabs button').forEach((btn) =>
+  btn.addEventListener('click', () => {
+    endTab = btn.dataset.board as 'today' | 'all';
+    if (lastEnd) void liveBoard(lastEnd.sc, lastEnd.postedAs);
+  }),
+);
+// Social proof on the start poster: how many savers are already on the board.
+if (leaderboardOn && !demo)
+  void boards(seed)
+    .then((b) => ($('poster-proof').textContent = proofLine(b)))
+    .catch(() => undefined);
 
 // ---- Share everywhere ------------------------------------------------------------------------
 function setupSocials(s: State) {

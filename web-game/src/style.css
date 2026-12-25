@@ -508,3 +508,16 @@ body:has(#lesson:not(.hidden)) .toast, body:has(#lesson:not(.hidden)) .hint { op
 @media (pointer: coarse) and (max-width: 600px) { .hint { top: calc(env(safe-area-inset-top) + 164px); } }
 /* When the "JUMP FUND READY" badge is showing under the bar, nudges sit below it. */
 body:has(#jump-warn:not(.hidden)) .hint { top: calc(env(safe-area-inset-top) + 210px); }
+
+/* ---- Leaderboard tabs + social proof ------------------------------------------------------- */
+.lb-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin: 8px 0 4px; background: #efe4d0; border-radius: 12px; }
+.lb-tabs button { font: 400 13px Bungee, sans-serif; color: #5b6676; background: transparent; border: 0; border-radius: 9px; padding: 7px 6px; cursor: pointer; }
+.lb-tabs button.on { background: #fff; color: #b8452c; box-shadow: 0 2px 0 #e3d6c1; }
+.lb-tabs.dark { margin: 0; border-radius: 0; background: #0f3a40; }
+.lb-tabs.dark button { color: rgba(255,244,220,.6); }
+.lb-tabs.dark button.on { background: #154b53; color: #f6c94c; box-shadow: none; }
+.lb-proof { margin: 4px 0 0; font: 700 13px Inter, sans-serif; color: #b8452c; min-height: 1em; }
+.board-list li small { font: 600 11px Inter, sans-serif; color: #5b6676; margin-left: 6px; }
+#lb-rows li small { font: 500 10px Inter, sans-serif; opacity: .7; margin-left: 6px; }
+.poster-proof { margin: 2px 0 6px; font: 700 13px Inter, sans-serif; color: #f6c94c; min-height: 1em; text-shadow: 0 1px 2px rgba(0,0,0,.5); }
+.lb-proof-end { display: block; margin-top: 4px; font: 700 12px Inter, sans-serif; color: #f6c94c; }
