@@ -106,6 +106,10 @@ export interface State {
   holdings: Partial<Record<Asset, number>>;
   /** A second random stream for market moves, so the road layout stays the same. */
   rng2: () => number;
+  /** What went into each investment (before growth), for the end-of-run report. */
+  invested: Partial<Record<Asset, number>>;
+  /** Money lost to each leak this run, for the end-of-run report. */
+  lost: { fee: number; sale: number; scooter: number; fno: number };
   /** 0 = caught, 1 = far ahead. */
   gap: number;
   coins: number;
@@ -189,6 +193,8 @@ export function createGame(seed: number, walkthrough = false): State {
     rng: createRng(seed),
     rng2: createRng(seed ^ 0x5bd1e995),
     holdings: {},
+    invested: {},
+    lost: { fee: 0, sale: 0, scooter: 0, fno: 0 },
     hurtT: 0,
     leap: false,
     boost: { magnet: 0, shield: 0, sip: 0 },
@@ -327,6 +333,7 @@ function hit(s: State, kind: 'sale' | 'scooter' | 'fee') {
   const lost = Math.max(s.pocket * share, kind === 'fee' ? 3 : 4);
   const taken = Math.min(lost, s.pocket);
   s.pocket -= taken;
+  s.lost[kind] += taken;
   s.gap -= kind === 'fee' ? 0.1 : 0.17;
   s.hits++;
   s.streak = 0;
@@ -376,7 +383,8 @@ export function step(s: State, dtRaw: number) {
     if (s.autoBankT >= 1 && s.pocket >= 1) {
       s.autoBankT = 0;
       const amount = s.pocket;
-      s.holdings.mf = (s.holdings.mf ?? 0) + amount; // a SIP invests in a mutual fund
+      s.holdings.mf = (s.holdings.mf ?? 0) + amount;
+      s.invested.mf = (s.invested.mf ?? 0) + amount; // a SIP invests in a mutual fund
       s.banked = holdingsTotal(s);
       s.levelSaved += amount;
       s.pocket = 0;
@@ -457,8 +465,11 @@ export function step(s: State, dtRaw: number) {
           const win = s.rng2() < FNO_WIN;
           const result = win ? amount * 2 : amount * 0.35;
           s.events.push({ kind: 'fno', amount: Math.round(result - amount), win, asset });
+          if (!win) s.lost.fno += amount - result;
+          s.invested.fno = (s.invested.fno ?? 0) + amount;
           amount = result;
         }
+        if (asset !== 'fno') s.invested[asset] = (s.invested[asset] ?? 0) + amount;
         s.holdings[asset] = (s.holdings[asset] ?? 0) + amount;
         s.banked = holdingsTotal(s);
         s.levelSaved += amount;
@@ -507,6 +518,7 @@ export function step(s: State, dtRaw: number) {
     s.over = true;
     s.outcome = 'finished';
     // Anything still in your pocket at the end is banked (it's yours), after The Melt's share.
+    s.invested.fd = (s.invested.fd ?? 0) + s.pocket;
     s.holdings.fd = (s.holdings.fd ?? 0) + s.pocket;
     s.banked = holdingsTotal(s);
     s.pocket = 0;

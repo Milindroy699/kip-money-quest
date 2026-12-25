@@ -399,6 +399,56 @@ function start() {
   if (!muted) music.start();
 }
 
+// ---- End-of-run money report: what each investment is for, its risk, and where money leaked ----
+const ASSET_INFO: Record<Asset, { name: string; good: string; risk: string }> = {
+  fd: { name: 'Bank FD', good: 'Fixed interest and very safe. Bank deposits are insured up to ₹5 lakh per bank.', risk: 'Grows slowly: after tax it barely beats inflation. Breaking it early costs a penalty.' },
+  mf: { name: 'Mutual fund (SIP)', good: 'A manager spreads your money over many companies. A monthly SIP builds the habit and averages out the ups and downs.', risk: 'Its value moves with the market and it charges a yearly fee. Best held for years, not months.' },
+  bond: { name: 'Bonds', good: 'You lend to the government or a company and get fixed interest. Steadier than stocks.', risk: 'A company can fail to pay you back, and bond prices drop when interest rates rise.' },
+  equity: { name: 'Stocks', good: 'You own a slice of a company. Over many years, shares have grown faster than almost anything else.', risk: 'Prices swing a lot and one company can crash. Spread your money out and stay in for the long run.' },
+  reit: { name: 'REIT', good: 'Earn rent from offices and malls without buying a building. Pays out regular income.', risk: 'Moves with the property market and interest rates. Fewer choices than stocks.' },
+  fno: { name: 'F&O bets', good: 'Futures and options let you bet big on price moves with little money down.', risk: 'That leverage cuts both ways. SEBI found about 9 in 10 people who trade F&O lose money. It’s closer to gambling than investing.' },
+  aif: { name: 'AIF', good: 'Private funds (startups, private loans) that most people can’t get into. Can add variety to a big portfolio.', risk: 'In real life the minimum is ₹1 crore, your money is locked for years, and it’s hard to sell.' },
+};
+const LEAK_INFO = {
+  melt: { name: 'The Melt (inflation)', info: 'Cash sitting idle buys less every year as prices rise (about 5–6% a year in India). Invest it so it grows faster than prices.' },
+  sale: { name: 'Impulse buys', info: 'SALE signs make you spend on things you never planned to buy. Try waiting 24 hours before you buy.' },
+  fee: { name: 'Fees and charges', info: 'Late fees, penalties and hidden charges add up. Pay on time and read the fine print.' },
+  scooter: { name: 'Emergencies', info: 'Life throws surprise bills at you: repairs, hospital visits. An emergency fund and insurance soften the hit.' },
+  fno: { name: 'F&O losses', info: 'Money lost on leveraged bets. Only risk what you could afford to lose completely.' },
+} as const;
+const rupees = (n: number) => '₹' + Math.round(n).toLocaleString('en-IN');
+
+function moneyReport(s: State) {
+  const box = $('money-report');
+  const held = (Object.keys(ASSET_INFO) as Asset[]).map((k) => ({ k, v: s.holdings[k] ?? 0, put: s.invested[k] ?? 0 })).filter((a) => a.v >= 0.5 || a.put >= 0.5);
+  const total = held.reduce((a, h) => a + h.v, 0);
+  const leaks = (Object.keys(LEAK_INFO) as (keyof typeof LEAK_INFO)[]).map((k) => ({ k, v: k === 'melt' ? s.melted : s.lost[k] })).filter((l) => l.v >= 0.5);
+  const leaked = leaks.reduce((a, l) => a + l.v, 0);
+  if (!held.length && !leaks.length) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  $('mr-net').textContent = `Saved ${rupees(total + s.pocket)} · leaked ${rupees(leaked)}`;
+  const maxA = Math.max(1, ...held.map((h) => h.v));
+  $('mr-assets').innerHTML = held.length
+    ? held.sort((a, b) => b.v - a.v).map((h) => {
+        const i = ASSET_INFO[h.k];
+        const pct = total > 0 ? Math.round((h.v / total) * 100) : 0;
+        const change = h.put > 0 ? Math.round(((h.v - h.put) / h.put) * 100) : 0;
+        const share = pct < 1 ? '<1%' : `${pct}%`;
+        const note = h.put > 0 ? `<small>${change >= 0 ? '+' : '−'}${Math.abs(change)}% · ${share} of savings</small>` : `<small>${share}</small>`;
+        const risky = h.k === 'fno' || h.k === 'equity' || h.k === 'aif';
+        return `<details class="mr-row${risky ? ' risky' : ''}"><summary><span class="n">${i.name}</span><span class="v">${rupees(h.v)}${note}</span><span class="mr-bar"><i style="width:${Math.max(3, (h.v / maxA) * 100)}%"></i></span></summary>` +
+          `<p class="mr-info"><b>Why it’s good:</b> ${i.good}<br><b class="r">The risk:</b> ${i.risk}${h.put > 0 ? `<br>You put in ${rupees(h.put)}; it’s worth ${rupees(h.v)} now.` : ''}</p></details>`;
+      }).join('')
+    : `<p class="mr-empty">You didn’t invest anything this run. Run through a green INVEST gate to put your coins to work.</p>`;
+  const maxL = Math.max(1, ...leaks.map((l) => l.v));
+  $('mr-leaks').innerHTML = leaks.length
+    ? leaks.sort((a, b) => b.v - a.v).map((l) => {
+        const i = LEAK_INFO[l.k];
+        return `<details class="mr-row leak"><summary><span class="n">${i.name}</span><span class="v">−${rupees(l.v)}</span><span class="mr-bar"><i style="width:${Math.max(3, (l.v / maxL) * 100)}%"></i></span></summary><p class="mr-info">${i.info}</p></details>`;
+      }).join('')
+    : `<p class="mr-empty">Nothing leaked. Spotless run!</p>`;
+}
+
 function finish(s: State) {
   music.stop();
   lessonT = 0;
@@ -427,6 +477,7 @@ function finish(s: State) {
       ? `Your banked coins grew ${by}% more than the coins you grabbed. That’s compounding beating inflation.`
       : `The Melt ate ₹${Math.round(s.melted)} of idle cash. Bank at the green INVEST gates to keep it growing.`;
   $('end-level').textContent = `LEVEL ${s.level}`;
+  moneyReport(s);
   $('end-tip').textContent = TIPS[Math.floor(Math.random() * TIPS.length)];
   // After the first run only: one reflection question (what stuck?), instead of the tip.
   let asked = true;
@@ -1156,7 +1207,7 @@ if (params.has('story')) {
     v.pause();
   }, { once: true });
 }
-// Testing aid: ?demo=1&ff=20 fast-forwards the self-playing run by 20 seconds before drawing.
+// Testing aid: ?demo=1&ff=20 (&end) fast-forwards the self-playing run by 20 seconds before drawing.
 const ff = Number(params.get('ff')) || 0;
 // Testing aid: ?demo=1&cam=0.2 freezes the run-intro camera at that point of the swing.
 const g0 = game as State | null;
@@ -1175,6 +1226,11 @@ if (demo && ff && game) {
     step(g, 1 / 60);
     if (i < ff * 60 - 30) g.events.length = 0;
     else handleEvents(g);
+  }
+  // Testing aid: &end ends the run right after the fast-forward, to see the end screen.
+  if (params.has('end') && !g.over) {
+    g.gap = -1;
+    step(g, 1 / 60);
   }
   if (g.over) finish(g);
   t = ff;
