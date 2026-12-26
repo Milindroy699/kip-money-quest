@@ -1306,11 +1306,15 @@ export function laneThing(world: 'forest' | 'desert', vehicleName: string): { ob
 }
 
 /** World-themed district gate over the trail: carved trunks (forest) or sandstone pillars (desert). */
-export function worldGate(world: 'forest' | 'desert', roadW: number, d: { name: string; emoji: string; color: string }, level: number): THREE.Group {
+export function worldGate(world: 'forest' | 'desert', roadW: number, d: { name: string; emoji: string; color: string }, level: number, post?: () => THREE.Object3D | null): THREE.Group {
   const g = new THREE.Group();
   for (const sx of [-1, 1]) {
     const x = (sx * (roadW + 1.4)) / 2;
-    if (world === 'forest') {
+    const real = post?.();
+    if (real) {
+      real.position.x = x;
+      g.add(real);
+    } else if (world === 'forest') {
       const t = new THREE.Mesh(trunkGeo(0.55, 9), clay(0x5c4030, 0.95));
       t.position.set(x, 4.5, 0);
       g.add(t);
@@ -1330,7 +1334,7 @@ export function worldGate(world: 'forest' | 'desert', roadW: number, d: { name: 
       g.add(cap);
     }
   }
-  bake(g);
+  if (!post) bake(g);
   const s = plank(`${d.emoji} ${d.name}`, world === 'forest' ? '#5c4030' : '#8a3f22', d.color, roadW + 1.6, 1.9, `LEVEL ${level} · YOUR FINANCIAL JOURNEY`);
   s.position.y = 7.4;
   g.add(s);

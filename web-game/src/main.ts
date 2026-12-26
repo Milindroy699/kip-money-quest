@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { boards, type BoardRow, type Boards, cleanContact, cleanName, joinWaitlist, leaderboardOn, preferAllTime, proofLine, sendReflection, submitScore } from './leaderboard';
 import { initAnalytics, track } from './analytics';
 import { loadModels } from './models';
+import { loadNature } from './nature';
 import { Music } from './music';
 import { DISTRICTS } from './landmarks';
 import { switchWorld, WORLD, WORLD_DISTRICTS, WORLDS } from './theme';
@@ -45,8 +46,14 @@ initAnalytics();
 // The 3D props load first (they count toward the loader bar), then the world is built with them.
 // Wait at most ~2.5 s for the 3D props: anything not ready yet uses its painted cut-out, and
 // later scenery picks the models up as they arrive.
-const modelsLoad = loadModels();
-await Promise.race([modelsLoad, new Promise((r) => window.setTimeout(r, 2500))]);
+const modelsLoad = loadModels(WORLD === 'city');
+// Forest/desert: the realistic scenery pack (instanced photo-scanned assets) is the world itself,
+// so wait for it (up to 15 s on a slow line; without it the clay roadside stands in).
+const natureLoad = WORLD === 'city' ? Promise.resolve() : loadNature(WORLD).catch(() => undefined);
+await Promise.all([
+  Promise.race([modelsLoad, new Promise((r) => window.setTimeout(r, 2500))]),
+  Promise.race([natureLoad, new Promise((r) => window.setTimeout(r, 15000))]),
+]);
 const world = new World(canvas);
 // Desert: the sandworm's rumble, and a one-time nudge the first time a player sees it.
 world.onWorm = (d) => {

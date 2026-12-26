@@ -22,11 +22,13 @@ const loaded = new Map<ModelName, { scene: THREE.Object3D; yaw: number; fwd?: nu
 let ready = false;
 
 /** Starts loading every model (counts toward the loader bar). */
-export async function loadModels(): Promise<void> {
+/** Forest and desert only use the invest gates and the Christmas props: skip the city's models. */
+export async function loadModels(cityOnly = true): Promise<void> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  const wanted = (n: string) => cityOnly || n.startsWith('gate_') || ['xmas_tree', 'xmas_tree_big', 'snowman', 'gifts'].includes(n);
   const man: Record<string, { yaw: number; fwd?: number }> = await fetch(`models/manifest.json?v=${__BUILD__}`).then((r) => r.json()).catch(() => ({}));
   await Promise.all(
-    (Object.keys(MODEL_HEIGHT) as ModelName[]).map(
+    (Object.keys(MODEL_HEIGHT) as ModelName[]).filter(wanted).map(
       (n) =>
         new Promise<void>((resolve) =>
           loader.load(

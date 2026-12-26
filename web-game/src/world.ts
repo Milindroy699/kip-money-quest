@@ -19,6 +19,7 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import * as B from './biomes';
+import { NATURE, natureCrossing, natureLayers, natureObstacle, naturePost, Scatter, type Block, type Wild } from './nature';
 import { PAL, WORLD, WORLD_DISTRICTS } from './theme';
 
 const SKY_TOP = PAL.skyTop;
@@ -550,6 +551,11 @@ export class World {
   clayFx = CLAY_FX;
   /** Forest river (real mirror + cheap fallback), fireflies, the desert's sandworm. */
   private water?: ReturnType<typeof riverWater>;
+  /** Forest/desert: the realistic, instanced roadside (photo-scanned assets). */
+  private nature?: Scatter;
+  /** Metres per texture tile along the run (road, verges): how fast each scrolls. */
+  private roadTile = 10;
+  private sideTile = 4;
   private flies?: ReturnType<typeof fireflies>;
   private worm?: B.Sandworm;
   /** Called when the sandworm breaks the surface (distance in metres), for sound and a nudge. */
@@ -562,8 +568,8 @@ export class World {
   private melt: SheetSprite;
   private meltLight = new THREE.PointLight(0xa970ff, 0, 14, 1.6);
   private kipShadow: THREE.Mesh;
-  private roadTex: THREE.CanvasTexture;
-  private sideTex: THREE.CanvasTexture;
+  private roadTex: THREE.Texture;
+  private sideTex: THREE.Texture;
   private props: THREE.Object3D[] = [];
   private overhead: THREE.Object3D[] = [];
   private ents = new Map<number, THREE.Object3D>();
@@ -741,6 +747,7 @@ export class World {
     });
     this.sideTex.wrapS = this.sideTex.wrapT = THREE.RepeatWrapping;
     this.sideTex.repeat.set(2, 75);
+    const verges: THREE.Mesh[] = [];
     for (const side of [-1, 1]) {
       const pave = new THREE.Mesh(new THREE.BoxGeometry(5, 0.25, 300, 1, 1, 150), new THREE.MeshStandardMaterial({ map: this.sideTex, roughness: 0.9 }));
       pave.position.set(side * (ROAD_W / 2 + 2.5), 0.12, -130);
@@ -752,6 +759,7 @@ export class World {
       ground.position.set(FOREST && side > 0 ? RIVER_X0 + RIVER_W + 30 : side * (ROAD_W / 2 + 34), 0.01, -130); // forest: the far shore, past the river
       ground.renderOrder = -2;
       s.add(ground);
+      verges.push(pave, ground);
     }
 
     // Yellow-and-black kerbs.
@@ -769,8 +777,10 @@ export class World {
       kerb.position.set(side * (ROAD_W / 2 + 0.1), 0.16, -130);
       kerb.receiveShadow = true;
       kerb.renderOrder = -2;
+      kerb.visible = CITY || !NATURE; // a realistic trail has no painted kerb
       s.add(kerb);
     }
+    if (!CITY && NATURE) this.realGround(road, verges);
     // Sharp lane lines and tiles far down the road (cheap, big win at grazing angles).
     const aniso = Math.min(this.renderer.capabilities.getMaxAnisotropy(), MOBILE ? 4 : 8);
     for (const t of [this.roadTex, this.sideTex, this.kerbTex]) t.anisotropy = aniso;
@@ -794,6 +804,7 @@ export class World {
       s.add(this.water.real, this.water.fake);
     }
     this.bushes.mesh.renderOrder = -2;
+    this.bushes.mesh.visible = CITY || !NATURE; // real shrubs replace the clay ones
     s.add(this.bushes.mesh);
 
     // Chequered start line (scrolls away once the run begins).
@@ -854,14 +865,15 @@ export class World {
     s.add(skyline);
 
     // Street: buildings, lamps and trees on both sides, bunting overhead; all recycled as you run.
+    const clayRoadside = CITY || !NATURE;
     for (let i = 0; i < SIDE_COUNT; i++) {
-      for (const side of [-1, 1]) {
+      if (clayRoadside) for (const side of [-1, 1]) {
         const b = this.scenery(side);
         b.position.z = -i * SEG - rand(0, 3);
         this.props.push(b);
         s.add(b);
       }
-      if (FOREST) {
+      if (FOREST && clayRoadside) {
         // A second, deeper row of giants on the forest side: dense woods, not a single avenue.
         const t = B.giantTree(-1, ROAD_W);
         t.position.x -= rand(7, 14);
@@ -869,7 +881,7 @@ export class World {
         this.props.push(t);
         s.add(t);
       }
-      if (i % (CITY ? 3 : 2) === 0) {
+      if (clayRoadside && i % (CITY ? 3 : 2) === 0) {
         for (const side of [-1, 1]) {
           const p = this.kerbProp(side);
           p.position.z = -i * SEG - SEG / 2;
@@ -883,19 +895,25 @@ export class World {
         this.props.push(pillar);
         s.add(pillar);
       }
-      if (i % 6 === 2) {
+      if (clayRoadside && i % 6 === 2) {
         const side = Math.random() < 0.5 ? -1 : 1;
         const p = CITY ? this.parked(side) : FOREST ? B.forestCritter(side, ROAD_W) : B.desertCritter(side, ROAD_W);
         p.position.z = -i * SEG - 3;
         this.props.push(p);
         s.add(p);
       }
-      if (i % (FOREST ? 5 : 8) === 1) {
+      if (i % (FOREST ? 5 : 8) === 1 && (clayRoadside || DESERT)) {
         const bunting = CITY ? this.bunting() : FOREST ? B.bough(ROAD_W) : B.windFlags(ROAD_W);
         bunting.position.z = -i * SEG;
         this.overhead.push(bunting);
         s.add(bunting);
       }
+    }
+
+    if (!clayRoadside && NATURE) {
+      this.nature = new Scatter(NATURE, natureLayers(WORLD as Wild, ROAD_W, { x0: RIVER_X0, w: RIVER_W }), LOW_END ? 0.55 : MOBILE ? 0.8 : 1);
+      prepare(this.nature.group);
+      s.add(this.nature.group);
     }
 
     // Kip (running, from behind) and The Melt (chasing).
@@ -997,6 +1015,14 @@ export class World {
     prepare(s);
     for (const o of [this.grass.mesh, this.bushes.mesh, this.petals, this.snow, this.flies?.points]) o?.layers.set(1);
     this.camera.layers.enable(1);
+    // The river mirror only needs what a far bank shows: sky, clouds, skyline, ground and the trees.
+    // Everything else (coins, gates, props, set pieces) stays out of the second render.
+    if (this.water) {
+      this.camera.layers.enable(2);
+      this.water.real.camera.layers.set(2);
+      for (const o of [sky, skyline, ...this.clouds, ...verges]) o.layers.enable(2);
+      this.nature?.group.children.forEach((m) => m.userData.reflect && m.layers.enable(2));
+    }
     this.halo.rotation.x = -Math.PI / 2;
     this.halo.visible = false;
     s.add(this.halo);
@@ -1039,7 +1065,7 @@ export class World {
     const dist = DISTRICTS[di];
     const start = li * DISTRICT_LEN;
     const at = (d: number, make: (typeof this.plan)[number]['make'], side?: number) => this.plan.push({ at: d, make, side });
-    at(start + (li === 0 ? 30 : 22), () => ({ obj: CITY ? districtGate(di, ROAD_W, li + 1) : B.worldGate(WORLD as 'forest' | 'desert', ROAD_W, WORLD_DISTRICTS[WORLD]![di], li + 1), len: 2, side: 0 }));
+    at(start + (li === 0 ? 30 : 22), () => ({ obj: CITY ? districtGate(di, ROAD_W, li + 1) : B.worldGate(WORLD as 'forest' | 'desert', ROAD_W, WORLD_DISTRICTS[WORLD]![di], li + 1, NATURE ? () => naturePost(WORLD as Wild, 8.4) : undefined), len: 2, side: 0 }));
     // Landmarks; a pair's second place stands right after the first, same side, linked by a trail.
     const lx = (k: LandmarkKind, side: number) => side * (ROAD_W / 2 + 4.2 + (k === 'crypto' || k === 'lottery' || k === 'atm' ? -1.8 : 5));
     // The wild worlds keep only the linked pairs (bank → index fund, casino → crypto, sale → loans),
@@ -1126,10 +1152,10 @@ export class World {
     };
     const fly = spot(start + (di === 1 ? 290 : 265));
     if (fly > 0 && CITY && hasModel('overpass')) at(fly, () => ({ obj: model('overpass')!, len: 6, side: 3 }), 3);
-    else if (fly > 0 && !CITY) at(fly, () => (FOREST ? B.ropeBridge(ROAD_W) : B.ribArch(ROAD_W)), 3);
+    else if (fly > 0 && !CITY) at(fly, () => natureCrossing(WORLD as Wild, ROAD_W) ?? (FOREST ? B.ropeBridge(ROAD_W) : B.ribArch(ROAD_W)), 3);
     const rope = spot(start + (di === 1 ? 80 : 150));
     if (rope > 0 && CITY && hasModel('ropeway')) at(rope, () => this.ropeway(), 3);
-    else if (rope > 0 && !CITY) at(rope, () => (FOREST ? B.logArch(ROAD_W) : B.rockArch(ROAD_W)), 3);
+    else if (rope > 0 && !CITY) at(rope, () => natureCrossing(WORLD as Wild, ROAD_W) ?? (FOREST ? B.logArch(ROAD_W) : B.rockArch(ROAD_W)), 3);
     // Test aid: ?tunnel=1 puts the subway at the start of level 1.
     const tunnelHere = di === 1 || (li === 0 && TEST_TUNNEL);
     const t0 = li === 0 && TEST_TUNNEL ? start + 60 : start + 140;
@@ -1450,7 +1476,14 @@ export class World {
     // At the lowest tier they just stop re-rendering.
     this.renderer.shadowMap.autoUpdate = q >= 2 || (q === 1 && !LOW_END);
     this.grass.mesh.visible = q >= (MOBILE ? 3 : 2);
-    this.bushes.mesh.visible = q >= (MOBILE ? 2 : 1);
+    this.bushes.mesh.visible = (CITY || !NATURE) && q >= (MOBILE ? 2 : 1);
+    this.nature?.setDensity(q <= 0 ? 0.6 : q === 1 ? 0.8 : 1);
+    // Lighter tiers: roadside props stop at a shorter distance, with the fog pulled in to match,
+    // so far props fade out instead of popping (the city's biggest cost is its many props).
+    this.drawDist = q <= 1 ? 120 : q === 2 ? 160 : Infinity;
+    const fog = this.scene.fog as THREE.Fog;
+    fog.near = Math.min(PAL.fogNear, this.drawDist * 0.35);
+    fog.far = Math.min(PAL.fogFar, this.drawDist + 8);
     this.grade.uniforms.uRich.value = q >= 1 ? 1 : 0.5;
     // Lightest tiers: fewer particles, no clay surface detail.
     const pc = this.petals.geometry.attributes.position.count;
@@ -1498,12 +1531,12 @@ export class World {
         /* ditto */
       }
     }
-    add(CITY ? districtGate(0, ROAD_W) : B.worldGate(WORLD as 'forest' | 'desert', ROAD_W, WORLD_DISTRICTS[WORLD]![0], 1));
+    add(CITY ? districtGate(0, ROAD_W) : B.worldGate(WORLD as 'forest' | 'desert', ROAD_W, WORLD_DISTRICTS[WORLD]![0], 1, NATURE ? () => naturePost(WORLD as Wild, 8.4) : undefined));
     if (!CITY) {
       // Every themed lane-thing, crossing and tunnel bay, so none compiles mid-run.
       for (let v = 0; v < VEHICLES.length; v++) add(this.make('scooter', v));
       add(FOREST ? B.hollowLogBay('in', ROAD_W) : B.caveBay('in', ROAD_W));
-      add((FOREST ? B.ropeBridge(ROAD_W) : B.ribArch(ROAD_W)).obj);
+      add((natureCrossing(WORLD as Wild, ROAD_W) ?? (FOREST ? B.ropeBridge(ROAD_W) : B.ribArch(ROAD_W))).obj);
       add((FOREST ? B.logArch(ROAD_W) : B.rockArch(ROAD_W)).obj);
       add(FOREST ? B.forestCritter(1, ROAD_W) : B.desertCritter(1, ROAD_W));
     }
@@ -1547,6 +1580,86 @@ export class World {
   // ---- Builders ------------------------------------------------------------------------
 
   /** The big recycled scenery either side: shops (city), giant trees (forest), dunes and mesas (desert). */
+  private coinMat?: THREE.MeshStandardMaterial;
+  private coinGeometry?: THREE.BufferGeometry;
+  private coinGeo() {
+    if (this.coinGeometry) return this.coinGeometry;
+    const g = new THREE.CylinderGeometry(0.42, 0.42, 0.1, 28).toNonIndexed();
+    const n = g.getAttribute('normal');
+    const col = new Float32Array(n.count * 3);
+    // Rim (sideways normals) a deeper gold than the faces, like the old edge material.
+    for (let i = 0; i < n.count; i++) {
+      const rim = Math.abs(n.getY(i)) < 0.5;
+      col.set(rim ? [0.86, 0.66, 0.2] : [1, 1, 1], i * 3);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.clearGroups();
+    return (this.coinGeometry = g);
+  }
+
+  private drawDist = Infinity;
+  /** Props beyond the draw distance leave the camera's layer (not drawn, no shadow) until they come closer. */
+  private cullFar() {
+    const lim = -this.drawDist;
+    const set = (o: THREE.Object3D, far: boolean) => {
+      if (o.userData.far === far) return;
+      o.userData.far = far;
+      o.traverse((c) => (far ? c.layers.disable(0) : c.layers.enable(0)));
+    };
+    for (const p of this.props) set(p, p.position.z < lim);
+    for (const o of this.overhead) set(o, o.position.z < lim);
+    for (const p of this.placed) set(p.obj, p.obj.position.z - p.len / 2 < lim);
+  }
+
+  /** Forest/desert: photo-scanned trail and ground textures (with normal maps) instead of painted ones. */
+  private realGround(road: THREE.Mesh, verges: THREE.Mesh[]) {
+    const g = NATURE!.ground;
+    const tile = (t: THREE.Texture, w: number, len: number, m: number) => {
+      const c = t.clone();
+      c.repeat.set(w / m, len / m);
+      return c;
+    };
+    // Trail: ~3.5 m tiles, the normal map sharing the colour map's offset so both scroll together.
+    this.roadTile = 3.5;
+    const map = tile(g.trail.map, ROAD_W, 300, this.roadTile);
+    const nor = tile(g.trail.normal, ROAD_W, 300, this.roadTile);
+    nor.offset = map.offset;
+    const rm = road.material as THREE.MeshStandardMaterial;
+    Object.assign(rm, { map, normalMap: nor, roughness: 1, color: new THREE.Color(DESERT ? 0xf0dcc4 : 0xd2cbc0) });
+    rm.normalScale.set(1.2, 1.2);
+    rm.needsUpdate = true;
+    this.roadTex = map;
+    // Verges and the wider ground: one soil texture, all scrolling with a shared offset.
+    this.sideTile = 4;
+    const off = new THREE.Vector2();
+    for (const v of verges) {
+      const box = v.geometry.type === 'BoxGeometry';
+      const w = box ? 5 : 60;
+      const m = v.material as THREE.MeshStandardMaterial;
+      const sm = tile(g.soil.map, w, 300, this.sideTile);
+      const sn = tile(g.soil.normal, w, 300, this.sideTile);
+      sm.offset = off;
+      sn.offset = off;
+      Object.assign(m, { map: sm, normalMap: sn, roughness: 1, color: new THREE.Color(DESERT ? 0xffffff : 0x9fae86) }); // forest: mossier, less autumn
+      m.needsUpdate = true;
+    }
+    this.sideTex = new THREE.Texture();
+    this.sideTex.offset = off;
+  }
+
+  /** Where the realistic roadside must stand clear: jump gaps, landmarks, tunnels. */
+  private natureBlocks(): Block[] {
+    const out: Block[] = [];
+    for (const e of this.ents.values()) if (e.userData.gap && e.visible) out.push({ z0: e.position.z - 14, z1: e.position.z + 3, side: 0, reach: 1e3 });
+    for (const p of this.placed) {
+      const z = p.obj.position.z;
+      if (z < -230 || z > 30) continue;
+      if (p.side === 2) out.push({ z0: z - p.len / 2 - 4, z1: z + p.len / 2 + 4, side: 0, reach: ROAD_W / 2 + 14 });
+      else if (p.side !== 0 && p.len >= 4) out.push({ z0: z - p.len / 2 - 3, z1: z + p.len / 2 + 3, side: p.side, reach: ROAD_W / 2 + 16 });
+    }
+    return out;
+  }
+
   private scenery(side: number): THREE.Group {
     if (FOREST) return B.giantTree(side, ROAD_W, side > 0); // right side: across the river
     if (DESERT) return B.desertScene(side, ROAD_W);
@@ -1825,7 +1938,10 @@ export class World {
           g.add(sp);
           break;
         }
-        const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.1, 28), [this.mats.coinEdge, this.mats.coin, this.mats.coin]);
+        // One geometry and one material for every coin (the darker rim is in vertex colours):
+        // a single draw call per coin per pass instead of three, and no shadow (they float).
+        const coin = new THREE.Mesh(this.coinGeo(), this.coinMat ??= Object.assign(this.mats.coin.clone(), { vertexColors: true }));
+        coin.userData.noShadow = true;
         coin.rotation.x = Math.PI / 2;
         coin.position.y = 0.85;
         coin.name = 'spin';
@@ -2000,7 +2116,8 @@ export class World {
       case 'scooter': {
         if (!CITY) {
           // Boars, rolling logs, stags and ox-wagons; tumbleweeds, tortoises, giant beetles, caravans.
-          const th = B.laneThing(WORLD as 'forest' | 'desert', VEHICLES[variant % VEHICLES.length]);
+          const vn = VEHICLES[variant % VEHICLES.length];
+          const th = natureObstacle(WORLD as Wild, vn) ?? B.laneThing(WORLD as 'forest' | 'desert', vn);
           const box = new THREE.Box3().setFromObject(th.obj);
           th.obj.position.z = 0.6 - box.max.z; // collision point at the back, like the vehicles
           g.add(th.obj);
@@ -2076,8 +2193,8 @@ export class World {
   update(s: State, move: number, t: number, dt: number) {
     this.lastDt = dt;
     // Scroll the ground and recycle the street.
-    this.roadTex.offset.y += move / 10;
-    this.sideTex.offset.y += move / 4;
+    this.roadTex.offset.y += move / this.roadTile;
+    this.sideTex.offset.y += move / this.sideTile;
     this.grass.uniforms.uScroll.value = (this.grass.uniforms.uScroll.value + move) % 230;
     this.bushes.uniforms.uScroll.value = (this.bushes.uniforms.uScroll.value + move) % 230;
     for (const p of this.props) {
@@ -2088,6 +2205,8 @@ export class World {
       }
     }
     this.updateJourney(move, t);
+    this.cullFar();
+    this.nature?.update(move, this.camera.position, this.natureBlocks());
     // Nothing from the street may stand over the broken flyover's gap (it's open air down there).
     for (const e of this.ents.values()) {
       if (!e.userData.gap || !e.visible) continue;
@@ -2321,14 +2440,15 @@ export class World {
   /** The idle-menu fly-by: the street drifting past with no one on it. */
   idle(t: number, dt: number) {
     const move = 8 * dt;
-    this.roadTex.offset.y += move / 10;
-    this.sideTex.offset.y += move / 4;
+    this.roadTex.offset.y += move / this.roadTile;
+    this.sideTex.offset.y += move / this.sideTile;
     this.grass.uniforms.uScroll.value = (this.grass.uniforms.uScroll.value + move) % 230;
     this.bushes.uniforms.uScroll.value = (this.bushes.uniforms.uScroll.value + move) % 230;
     for (const p of [...this.props, ...this.overhead]) {
       p.position.z += move;
       if (p.position.z > 14) p.position.z -= SIDE_COUNT * SEG;
     }
+    this.nature?.update(move, this.camera.position, []);
     this.ambient(move, t, dt);
     this.kip.tick(t * 0.6);
     this.kip.sprite.position.set(0, 0.05, 0);
