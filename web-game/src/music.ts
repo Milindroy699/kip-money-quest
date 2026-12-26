@@ -179,6 +179,29 @@ export class Music {
     src.stop(t0 + len + 0.05);
   }
 
+  /** Sandworm breach: a deep rolling rumble, louder when it's closer (0..1). */
+  rumble(near = 1) {
+    if (!this.ctx || !this.playing) return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime, len = 2.8;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(90, t0);
+    f.frequency.linearRampToValueAtTime(220, t0 + 0.5);
+    f.frequency.exponentialRampToValueAtTime(60, t0 + len);
+    const g = ctx.createGain();
+    const peak = 0.25 + 0.55 * Math.max(0, Math.min(1, near));
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(peak, t0 + 0.35);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + len);
+    src.connect(f).connect(g).connect(this.master);
+    src.start(t0);
+    src.stop(t0 + len + 0.05);
+  }
+
   /** A short rising whoosh + shimmer (boost, bank). */
   sting() {
     if (!this.ctx || !this.playing) return;

@@ -8,6 +8,7 @@ import { initAnalytics, track } from './analytics';
 import { loadModels } from './models';
 import { Music } from './music';
 import { DISTRICTS } from './landmarks';
+import { switchWorld, WORLD, WORLD_DISTRICTS, WORLDS } from './theme';
 import { World } from './world';
 
 // Creator links (fill in the profile URLs).
@@ -47,6 +48,11 @@ initAnalytics();
 const modelsLoad = loadModels();
 await Promise.race([modelsLoad, new Promise((r) => window.setTimeout(r, 2500))]);
 const world = new World(canvas);
+// Desert: the sandworm's rumble, and a one-time nudge the first time a player sees it.
+world.onWorm = (d) => {
+  music.rumble(1 - d / 140);
+  if (game && !game.over) nudge('worm', '🪱 A sandworm! Like inflation, it moves unseen under the surface.');
+};
 (window as unknown as { __world: World }).__world = world; // for perf checks in devtools
 // Compile every shader and upload every texture up front (and again once late models arrive),
 // so nothing new stalls the GPU mid-run.
@@ -455,7 +461,7 @@ function finish(s: State) {
   lessonEl.classList.add('hidden');
   hintEl.classList.add('hidden');
   const sc = score(s);
-  track('run_end', { level: s.level, score: sc, outcome: s.outcome ?? 'none' });
+  track('run_end', { level: s.level, score: sc, outcome: s.outcome ?? 'none', world: WORLD });
   const isBest = sc > readBest();
   const best = Math.max(readBest(), sc);
   $('new-best').classList.toggle('hidden', !isBest || sc <= 0);
@@ -562,7 +568,7 @@ function handleEvents(s: State) {
         play('hit', 0.8);
         world.hurt();
         toast(`CRASH! −₹${e.amount}`, '#e23c3c');
-        nudge('crash', '🛵 Crashes cost coins. Swerve, or swipe ↑ to hop over bikes and cars.');
+        nudge('crash', WORLD === 'forest' ? '🐗 Bumps cost coins. Swerve, or swipe ↑ to hop over logs and boars.' : WORLD === 'desert' ? '🌵 Bumps cost coins. Swerve, or swipe ↑ to hop tumbleweeds and tortoises.' : '🛵 Crashes cost coins. Swerve, or swipe ↑ to hop over bikes and cars.');
         navigator.vibrate?.(80);
         break;
       case 'fee':
@@ -601,7 +607,8 @@ function handleEvents(s: State) {
         toast('JUMP CLEARED! 🏦', '#148a55');
         break;
       case 'levelUp': {
-        const d = DISTRICTS[(e.amount! - 1) % DISTRICTS.length];
+        const names = WORLD_DISTRICTS[WORLD] ?? DISTRICTS;
+        const d = names[(e.amount! - 1) % names.length];
         window.setTimeout(() => banner(`LEVEL ${e.amount}`, `${d.emoji} ${d.name}`), 900);
         break;
       }
@@ -1287,8 +1294,16 @@ Promise.all([loaded, document.fonts?.ready]).then(() =>
   window.setTimeout(() => {
     $('loading').classList.add('hidden');
     // Every visit opens on the story film as soon as the game has loaded, then the landing banner.
-    if (!startPanel.classList.contains('hidden') && (demo || params.has('nostory'))) startPosterVideo();
-    if (!demo && !params.has('story') && !params.has('nostory')) {
+    // Switching worlds reloads the page: straight back to the poster, no film.
+    let skipStory = false;
+    try {
+      skipStory = sessionStorage.getItem('btm-skip-story') === '1';
+      sessionStorage.removeItem('btm-skip-story');
+    } catch {
+      /* ignore */
+    }
+    if (!startPanel.classList.contains('hidden') && (demo || params.has('nostory') || skipStory)) startPosterVideo();
+    if (!demo && !params.has('story') && !params.has('nostory') && !skipStory) {
       startPanel.classList.add('hidden');
       track('story_play');
       playStory(() => startPanel.classList.remove('hidden'), true);
@@ -1313,3 +1328,22 @@ new MutationObserver(() => {
   if (startPanel.classList.contains('hidden')) v.pause();
   else startPosterVideo();
 }).observe(startPanel, { attributes: true, attributeFilter: ['class'] });
+
+// ---- World picker (start poster) ---------------------------------------------------------------
+{
+  const box = $('world-pick');
+  for (const w of WORLDS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', String(w.id === WORLD));
+    b.className = w.id === WORLD ? 'on' : '';
+    b.innerHTML = `<span>${w.emoji}</span>${w.label}`;
+    b.onclick = () => {
+      if (w.id === WORLD) return;
+      track('world_pick', { world: w.id });
+      switchWorld(w.id);
+    };
+    box.appendChild(b);
+  }
+}
