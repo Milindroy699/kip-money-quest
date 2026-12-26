@@ -1042,11 +1042,13 @@ export class World {
     at(start + (li === 0 ? 30 : 22), () => ({ obj: CITY ? districtGate(di, ROAD_W, li + 1) : B.worldGate(WORLD as 'forest' | 'desert', ROAD_W, WORLD_DISTRICTS[WORLD]![di], li + 1), len: 2, side: 0 }));
     // Landmarks; a pair's second place stands right after the first, same side, linked by a trail.
     const lx = (k: LandmarkKind, side: number) => side * (ROAD_W / 2 + 4.2 + (k === 'crypto' || k === 'lottery' || k === 'atm' ? -1.8 : 5));
-    const solo = dist.landmarks.filter((k, j) => !(j > 0 && PAIRS[dist.landmarks[j - 1]]?.to === k)).length;
+    // The wild worlds keep only the linked pairs (bank → index fund, casino → crypto, sale → loans),
+    // rebuilt in their own materials, so every world gets the same slow-mo money lessons.
+    const kinds = CITY ? dist.landmarks : dist.landmarks.filter((k) => (B.WILD_KINDS as string[]).includes(k));
+    const solo = kinds.filter((k, j) => !(j > 0 && PAIRS[kinds[j - 1]]?.to === k)).length;
     let cursor = start + (li === 0 ? 90 : 50), prevAt = 0, prevSide = 1, slot = 0;
-    // Landmarks (casino, bank, crypto…) belong to the city; the wild worlds teach through the run itself.
-    (CITY ? dist.landmarks : []).forEach((k, j) => {
-      const prev = j > 0 ? dist.landmarks[j - 1] : null;
+    kinds.forEach((k, j) => {
+      const prev = j > 0 ? kinds[j - 1] : null;
       const partner = prev && PAIRS[prev]?.to === k;
       const side = partner ? prevSide : (slot + li) % 2 ? 1 : -1;
       const d = partner ? prevAt + PAIR_GAP : cursor;
@@ -1055,7 +1057,7 @@ export class World {
         slot++;
       }
       at(d, () => {
-        const l = buildLandmark(k, side);
+        const l = CITY ? buildLandmark(k, side) : B.wildLandmark(WORLD as 'forest' | 'desert', k as B.WildKind, side);
         l.group.position.x = lx(k, side);
         return { obj: l.group, animate: l.animate, len: l.length, side };
       }, side);
@@ -1481,9 +1483,9 @@ export class World {
     g.position.set(0, 0, -25);
     const add = (o: THREE.Object3D | null | undefined) => o && g.add(o);
     const kinds: LandmarkKind[] = ['casino', 'lottery', 'mall', 'bank', 'atm', 'loans', 'exchange', 'etf', 'gold', 'sipTower', 'crypto', 'busStop', 'cafe'];
-    for (const k of CITY ? kinds : []) {
+    for (const k of CITY ? kinds : B.WILD_KINDS) {
       try {
-        add(buildLandmark(k, 1).group);
+        add(CITY ? buildLandmark(k, 1).group : B.wildLandmark(WORLD as 'forest' | 'desert', k as B.WildKind, 1).group);
       } catch {
         /* a landmark that can't build here just warms later */
       }

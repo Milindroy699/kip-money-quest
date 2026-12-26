@@ -1337,6 +1337,160 @@ export function worldGate(world: 'forest' | 'desert', roadW: number, d: { name: 
   return g;
 }
 
+// ---- Money landmarks ------------------------------------------------------------------------------
+
+/** The linked places that carry the slow-mo money lessons (bank → index fund, casino → crypto,
+ *  sale → easy loans), rebuilt in each wild world's own materials. Signs face the runner. */
+export type WildKind = 'bank' | 'etf' | 'casino' | 'crypto' | 'mall' | 'loans';
+export const WILD_KINDS: WildKind[] = ['bank', 'etf', 'casino', 'crypto', 'mall', 'loans'];
+
+const WILD_SIGNS: Record<'forest' | 'desert', Record<WildKind, [string, string]>> = {
+  forest: {
+    bank: ['🏦 ACORN BANK', 'SAFE SAVINGS'],
+    etf: ['📈 INDEX GROVE', 'A BIT OF EVERY TREE'],
+    casino: ['🎰 LUCKY TOADSTOOL', 'WIN BIG!* (*YOU WON’T)'],
+    crypto: ['🪙 MOON COIN', 'TO THE MOON?!'],
+    mall: ['🛍️ 70% OFF', 'BUY NOW, PAY LATER'],
+    loans: ['💳 EASY LOANS', '0% NOW · 36% LATER'],
+  },
+  desert: {
+    bank: ['🏦 OASIS BANK', 'SAFE SAVINGS'],
+    etf: ['📈 INDEX OASIS', 'A BIT OF EVERY PALM'],
+    casino: ['🎰 MIRAGE CASINO', 'WIN BIG!* (*YOU WON’T)'],
+    crypto: ['🪙 DUNE COIN', 'TO THE MOON?!'],
+    mall: ['🛍️ 70% OFF', 'BUY NOW, PAY LATER'],
+    loans: ['💳 EASY LOANS', '0% NOW · 36% LATER'],
+  },
+};
+
+export function wildLandmark(world: 'forest' | 'desert', kind: WildKind, side: number): { group: THREE.Group; length: number; animate?: (t: number) => void } {
+  const g = new THREE.Group();
+  const F = world === 'forest';
+  const put = <T extends THREE.Object3D>(o: T, x: number, y: number, z: number) => {
+    o.position.set(x, y, z);
+    g.add(o);
+    return o;
+  };
+  const wall = clay(F ? 0x7a5638 : 0xe0a06a, 0.9);
+  const roof = clay(F ? 0x3d7f3f : 0xc66b3d, 0.9);
+  const trim = clay(F ? 0x4f3a2c : 0x8a3f22, 0.9);
+  const glowWin = clay(0xffd58a, 0.4, { emissive: 0xffb24a, intensity: 1.4 });
+  let animate: ((t: number) => void) | undefined;
+  let length = 12;
+  const hut = (w: number, h: number, d: number) => {
+    put(rbox(w, h, d, wall, 0.3), 0, h / 2, 0);
+    if (F) {
+      const r = put(new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.78, h * 0.7, 4), roof), 0, h + h * 0.35, 0);
+      r.rotation.y = Math.PI / 4;
+    } else {
+      put(new THREE.Mesh(new THREE.SphereGeometry(Math.min(w, d) * 0.42, 18, 10, 0, TAU, 0, Math.PI / 2), roof), 0, h, 0);
+    }
+    put(rbox(1.3, 2.2, 0.2, trim, 0.1), 0, 1.1, d / 2 + 0.05);
+    for (const sx of [-1, 1]) put(rbox(0.8, 0.8, 0.12, glowWin, 0.08), sx * w * 0.3, h * 0.62, d / 2 + 0.06);
+  };
+  const tree = (x: number, z: number, h: number) => {
+    if (F) {
+      put(cyl(0.18, 0.26, h, clay(0x5c4030, 0.95), 8), x, h / 2, z);
+      put(lump(h * 0.32, clay(pick(LEAF), 0.9), 2, 0.9), x, h + h * 0.15, z);
+    } else {
+      g.add(limb(new THREE.Vector3(x, 0, z), new THREE.Vector3(x + 0.3, h, z), 0.22, 0.14, clay(0x8a5a36, 0.95)));
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * TAU;
+        const f = put(new THREE.Mesh(new THREE.ConeGeometry(0.28, h * 0.5, 5), clay(0x4f9346, 0.85)), x + 0.3 + Math.cos(a) * h * 0.18, h - 0.1, z + Math.sin(a) * h * 0.18);
+        f.rotation.set(Math.sin(a) * 1.2, 0, -Math.cos(a) * 1.2);
+      }
+    }
+  };
+  switch (kind) {
+    case 'bank':
+      if (F) {
+        put(new THREE.Mesh(trunkGeo(2.6, 5.4), clay(0x6b4a32, 0.95)), 0, 2.7, 0);
+        put(lump(3.4, roof, 2, 0.55), 0, 6.0, 0);
+        put(rbox(1.3, 2.2, 0.3, trim, 0.1), 0, 1.1, 2.45);
+        put(new THREE.Mesh(new THREE.CircleGeometry(0.55, 20), glowWin), 0, 3.6, 2.42);
+      } else hut(6, 4.4, 5);
+      length = 10;
+      break;
+    case 'etf':
+      if (!F) {
+        const pool = put(cyl(3.2, 3.4, 0.25, clay(0x3fa7b8, 0.2), 24), 0, 0.1, 0);
+        pool.scale.z = 0.8;
+      }
+      [2.6, 3.4, 4.2, 5.0, 5.8].forEach((h, i) => tree(-3 + i * 1.5, (i % 2) * 1.2 - 0.6, F ? h : h + 0.8));
+      for (let i = 0; i < 5; i++) put(new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.08, 14), clay(0xf6c94c, 0.35, { emissive: 0xb8860b, intensity: 0.6 })), -3 + i * 1.5, 0.5 + i * 0.1, 1.6).rotation.x = Math.PI / 2;
+      length = 10;
+      break;
+    case 'casino': {
+      const cap = clay(F ? 0x9b3dd6 : 0x8b5cf6, 0.5, { emissive: 0x6d28d9, intensity: 0.7 });
+      if (F) {
+        put(cyl(0.9, 1.3, 4.5, clay(0xf3e6cf, 0.8), 14), 0, 2.25, 0);
+        put(lump(3.4, cap, 2, 0.5), 0, 5, 0);
+        for (let i = 0; i < 7; i++) {
+          const a = (i / 7) * TAU;
+          put(lump(0.35, clay(0xfff1d6, 0.6), 1, 0.6), Math.cos(a) * 2.4, 5.6, Math.sin(a) * 2.4);
+        }
+      } else {
+        put(new THREE.Mesh(new THREE.ConeGeometry(3.6, 5.2, 8), cap), 0, 2.6, 0);
+        put(new THREE.Mesh(new THREE.ConeGeometry(3.7, 1.0, 8, 1, true), clay(0xff6ad5, 0.6)), 0, 0.5, 0).material.side = THREE.DoubleSide;
+        put(rbox(1.4, 2, 0.2, clay(0x2a0f0a, 0.9)), 0, 1, 3.0);
+      }
+      length = 12;
+      break;
+    }
+    case 'crypto': {
+      put(F ? new THREE.Mesh(trunkGeo(0.9, 1.6), clay(0x6b4a32, 0.95)) : rbox(1.1, 3.4, 1.1, clay(0xd98a52, 0.95), 0.2), 0, F ? 0.8 : 1.7, 0);
+      const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.18, 24), clay(0xffcf3a, 0.3, { emissive: 0xffa31a, intensity: 1.2 }));
+      coin.rotation.x = Math.PI / 2;
+      const spin = new THREE.Group();
+      spin.add(coin);
+      spin.userData.keep = true;
+      coin.userData.keep = true;
+      put(spin, 0, F ? 3.0 : 4.6, 0);
+      const base = spin.position.y;
+      animate = (t) => {
+        spin.rotation.y = t * 3;
+        spin.position.y = base + Math.sin(t * 2) * 0.25;
+      };
+      length = 5;
+      break;
+    }
+    case 'mall':
+    case 'loans': {
+      const w = kind === 'mall' ? 6 : 4.2;
+      hut(w, 3.6, 4);
+      const awn = put(rbox(w + 0.6, 0.18, 1.6, clay(kind === 'mall' ? 0xe23c3c : 0x8b5cf6, 0.7), 0.06), 0, 3.0, 2.6);
+      awn.rotation.x = 0.25;
+      length = kind === 'mall' ? 11 : 7;
+      break;
+    }
+  }
+  bake(g);
+  // The sign: on two posts at the trail edge, turned a little toward the runner so it reads early.
+  const [title, sub] = WILD_SIGNS[world][kind];
+  const bad = kind === 'casino' || kind === 'crypto' || kind === 'mall' || kind === 'loans';
+  const sw = kind === 'crypto' ? 3.6 : 5.2;
+  const sg = plank(title, bad ? '#3b1460' : F ? '#2f5a2e' : '#7a3a1c', bad ? '#ffd1f5' : '#fff3c4', sw, 1.5, sub);
+  const holder = new THREE.Group();
+  holder.add(sg);
+  for (const sx of [-1, 1]) {
+    const post = cyl(0.1, 0.12, 3.6, trim, 6);
+    post.position.set(sx * (sw / 2 - 0.3), -1.6, -0.08);
+    holder.add(post);
+  }
+  holder.position.set(-side * (kind === 'crypto' ? 0.4 : 2.2), kind === 'crypto' ? 3.0 : 3.6, kind === 'crypto' ? 1.4 : 3.6);
+  holder.rotation.y = -side * 0.45;
+  holder.userData.keep = true;
+  g.add(holder);
+  if (kind === 'casino') {
+    const prev = animate;
+    animate = (t) => {
+      prev?.(t);
+      sg.visible = Math.floor(t * 4) % 5 !== 0;
+    };
+  }
+  return { group: g, length, animate };
+}
+
 // ---- The sandworm -----------------------------------------------------------------------------
 
 /**

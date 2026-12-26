@@ -702,6 +702,11 @@ const LESSON_LEN = 2.4;
 const lessonEl = $('lesson');
 function lesson(key: string, focus: THREE.Object3D | null = null) {
   if (seenLessons.has(key) || lessonT > 0 || ff || !LESSONS[key]) return;
+  // A LEVEL banner is up: wait for it (keeping the camera focus only while the place is still ahead).
+  if (document.querySelector('.big-banner')) {
+    window.setTimeout(() => lesson(key, focus && focus.position.z < -8 ? focus : null), 400);
+    return;
+  }
   seenLessons.add(key);
   try {
     localStorage.setItem('btm_lessons', JSON.stringify([...seenLessons]));
