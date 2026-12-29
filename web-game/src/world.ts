@@ -1449,6 +1449,7 @@ export class World {
   private quality = LOW_END ? 1 : ANDROID ? 2 : MOBILE ? 3 : 4;
   private ftAvg = 16;
   private qTimer = 0;
+  private climbs = 0;
   private baseRatio = Math.min(window.devicePixelRatio, MOBILE ? 1.5 : 2);
   adapt(dt: number) {
     this.ftAvg += (Math.min(dt * 1000, 100) - this.ftAvg) * 0.12;
@@ -1459,7 +1460,10 @@ export class World {
       this.quality--;
       this.qTimer = 0;
       this.applyQuality();
-    } else if (this.ftAvg < 13 && this.quality < 4 && this.qTimer > 8) {
+    } else if (this.ftAvg < 13 && this.quality < 4 && this.qTimer > 8 && this.climbs < 2) {
+      // Climb at most twice per session: a tier that was dropped for a reason shouldn't keep
+      // flip-flopping (each switch resizes render targets, a visible hitch mid-run).
+      this.climbs++;
       this.quality++;
       this.qTimer = 0;
       this.applyQuality();

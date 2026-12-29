@@ -1185,10 +1185,29 @@ document.addEventListener('visibilitychange', () => {
   last = performance.now();
 });
 
+let smoothDt = 1 / 60;
+// HUD writes only when the value changes: rewriting ~20 DOM nodes every frame costs layout work.
+const hudCache = new Map<string, string>();
+function setText(id: string, v: string) {
+  if (hudCache.get(id) === v) return;
+  hudCache.set(id, v);
+  $(id).textContent = v;
+}
+function setStyle(id: string, prop: 'width' | 'height' | 'bottom', v: string) {
+  const k = id + ':' + prop;
+  if (hudCache.get(k) === v) return;
+  hudCache.set(k, v);
+  $(id).style[prop] = v;
+}
 function frame(now: number) {
   requestAnimationFrame(frame);
-  let dt = Math.min((now - last) / 1000, 0.05);
+  const raw = Math.min((now - last) / 1000, 0.05);
   last = now;
+  // Smooth frame pacing: rAF timestamps jitter by a millisecond or two, which reads as
+  // micro-stutter at speed. Follow a running average of the frame time and snap to it while the
+  // jitter is small; a real slow frame still passes through so the game never drifts.
+  smoothDt += (raw - smoothDt) * 0.1;
+  let dt = Math.abs(raw - smoothDt) < smoothDt * 0.25 ? smoothDt : raw;
   if (paused || pausedByUser) return;
   // While the story film plays, give the phone's video decoder the whole GPU: no 3D frames.
   if (!storyEl.classList.contains('hidden')) return;
@@ -1218,31 +1237,34 @@ function frame(now: number) {
     hints(runT);
     handleEvents(game);
     world.update(game, game.distance - before, t, dt);
-    $('pocket').textContent = String(Math.round(game.pocket));
-    $('banked').textContent = String(Math.round(game.banked));
+    setText('pocket', String(Math.round(game.pocket)));
+    setText('banked', String(Math.round(game.banked)));
     $('danger').classList.toggle('hidden', !(game.gap < 0.3 && game.pocket > COIN_VALUE));
     boosterHud(game);
-    $('clock').textContent = `LEVEL ${game.level}`;
+    setText('clock', `LEVEL ${game.level}`);
     const need = jumpNeed(game.level);
     const saved = Math.round(game.levelSaved);
-    $('fund-fill').style.width = `${Math.min(100, (saved / need) * 100)}%`;
-    $('fund-txt').textContent = `₹${saved} / ₹${need}`;
+    setStyle('fund-fill', 'width', `${Math.min(100, (saved / need) * 100).toFixed(1)}%`);
+    setText('fund-txt', `₹${saved} / ₹${need}`);
     const fund = $('fund');
     fund.classList.toggle('ready', saved >= need);
     const toJump = LEVEL_LEN - (game.distance % LEVEL_LEN);
     const warn = $('jump-warn');
     warn.classList.toggle('hidden', toJump > 110);
     warn.classList.toggle('ok', saved >= need);
-    warn.textContent = saved >= need ? `✓ JUMP FUND READY · ${Math.round(toJump)} m` : `⚠ JUMP IN ${Math.round(toJump)} m · BANK ₹${need - saved} MORE!`;
+    setText('jump-warn', saved >= need ? `✓ JUMP FUND READY · ${Math.round(toJump)} m` : `⚠ JUMP IN ${Math.round(toJump)} m · BANK ₹${need - saved} MORE!`);
     const kmh = Math.round(game.speed * 3.6);
-    $('speed').textContent = String(kmh);
-    $('speed-arc').setAttribute('stroke-dashoffset', String(188 - Math.min(1, kmh / 160) * 188));
-    $('boost-fill').style.width = `${game.burstT > 0 ? (game.burstT / 2.2) * 100 : game.boostMeter * 100}%`;
+    setText('speed', String(kmh));
+    {
+      const off = (188 - Math.min(1, kmh / 160) * 188).toFixed(1);
+      if (hudCache.get('arc') !== off) { hudCache.set('arc', off); $('speed-arc').setAttribute('stroke-dashoffset', off); }
+    }
+    setStyle('boost-fill', 'width', `${(game.burstT > 0 ? (game.burstT / 2.2) * 100 : game.boostMeter * 100).toFixed(1)}%`);
     $('boost-btn').classList.toggle('ready', game.boostMeter >= 1 && game.burstT <= 0);
     const prog = (game.distance % LEVEL_LEN) / LEVEL_LEN;
-    $('jm-fill').style.height = `${prog * 100}%`;
-    $('jm-kip').style.bottom = `${prog * 100}%`;
-    $('jm-melt').style.bottom = `${Math.max(0, prog - (game.gap * 0.35 + 0.02)) * 100}%`;
+    setStyle('jm-fill', 'height', `${(prog * 100).toFixed(1)}%`);
+    setStyle('jm-kip', 'bottom', `${(prog * 100).toFixed(1)}%`);
+    setStyle('jm-melt', 'bottom', `${(Math.max(0, prog - (game.gap * 0.35 + 0.02)) * 100).toFixed(1)}%`);
     music.intensity = Math.min(1, (1 - game.gap) * 0.9 + prog * 0.35);
   } else if (game) {
     world.update(game, 0, t, dt);
