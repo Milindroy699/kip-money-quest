@@ -65,21 +65,21 @@ export interface Palette {
 
 export const PALETTES: Record<WorldName, Palette> = {
   city: {
-    skyTop: '#5b3f8c', skyMid: '#f08a7e', skyLow: '#ffd39a', fog: 0xf6b48f, fogNear: 55, fogFar: 190,
+    skyTop: '#5b3f8c', skyMid: '#f08a7e', skyLow: '#ffd39a', fog: 0xf6b48f, fogNear: 60, fogFar: 215,
     hemiSky: 0xfff0de, hemiGround: 0x8a6a72, hemi: 1.6, sun: 0xffc48a, sunI: 2.6, fill: 0xffd9c2, ground: 0xa9c47c,
-    deep: [0.56, 0.47, 0.62], warm: [1.06, 1.0, 0.9], cool: [0.95, 0.9, 1.07], haze: 0, exposure: 1.08, cloud: 'rgba(255,236,222,0.95)',
+    deep: [0.56, 0.47, 0.62], warm: [1.06, 1.0, 0.9], cool: [0.96, 0.95, 1.04], haze: 0, exposure: 1.25, cloud: 'rgba(255,236,222,0.95)',
   },
   // Late afternoon in an old forest: gold light through a green-blue haze, cool mossy shadows.
   forest: {
-    skyTop: '#2f6f86', skyMid: '#9fd1b8', skyLow: '#ffe1a0', fog: 0x9cc7a9, fogNear: 30, fogFar: 150,
+    skyTop: '#2f6f86', skyMid: '#9fd1b8', skyLow: '#ffe1a0', fog: 0x9cc7a9, fogNear: 42, fogFar: 190,
     hemiSky: 0xe9f7dc, hemiGround: 0x3e5a3a, hemi: 1.45, sun: 0xffd08a, sunI: 2.9, fill: 0xd6f0d0, ground: 0x5f8f4a,
-    deep: [0.33, 0.5, 0.46], warm: [1.05, 1.02, 0.88], cool: [0.9, 1.0, 1.02], haze: 0, exposure: 1.04, cloud: 'rgba(240,250,235,0.9)',
+    deep: [0.33, 0.5, 0.46], warm: [1.04, 1.01, 0.93], cool: [0.95, 1.0, 0.99], haze: 0, exposure: 1.4, cloud: 'rgba(240,250,235,0.9)',
   },
   // A vast sand sea at golden hour: deep blue zenith, a pale hot horizon, long warm shadows.
   desert: {
-    skyTop: '#2c5e9e', skyMid: '#c9d9e0', skyLow: '#ffd9a6', fog: 0xeccb98, fogNear: 45, fogFar: 210,
+    skyTop: '#2c5e9e', skyMid: '#c9d9e0', skyLow: '#ffd9a6', fog: 0xeccb98, fogNear: 60, fogFar: 230,
     hemiSky: 0xfff3dc, hemiGround: 0xb47a4a, hemi: 1.55, sun: 0xffc98a, sunI: 3.1, fill: 0xffe0c0, ground: 0xe2b47a,
-    deep: [0.62, 0.38, 0.26], warm: [1.07, 1.0, 0.88], cool: [0.97, 0.93, 1.02], haze: 0.6, exposure: 1.06, cloud: 'rgba(255,244,228,0.75)',
+    deep: [0.62, 0.38, 0.26], warm: [1.07, 1.0, 0.88], cool: [0.97, 0.93, 1.02], haze: 0.6, exposure: 1.2, cloud: 'rgba(255,244,228,0.75)',
   },
 };
 

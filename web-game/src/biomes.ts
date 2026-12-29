@@ -9,6 +9,8 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 import { bake } from './bake';
+import { piece } from './nature';
+import { foliage, KIT, patch } from './realism';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const pick = <T>(a: readonly T[]): T => a[(Math.random() * a.length) | 0];
@@ -57,6 +59,21 @@ function lump(r: number, mat: THREE.Material, detail: 1 | 2 | 3 = 2, sy = 1): TH
   m.scale.set(r, r * sy, r);
   m.rotation.y = rand(0, TAU);
   return m;
+}
+/** Real leaves where they are loaded, a soft lump where they are not. */
+function leaves(r: number, mat: THREE.Material, detail: 1 | 2 | 3 = 2, sy = 1): THREE.Object3D {
+  return foliage(r, Math.max(0.6, sy)) ?? lump(r, mat, detail, sy);
+}
+/** One scanned prop as a finished kerb piece, or null if the scans did not load. */
+function scanned(names: string[], h: number, x: number, sink = 0.08): THREE.Group | null {
+  const p = piece(pick(names), (Math.random() * 6) | 0, h);
+  if (!p) return null;
+  const g = new THREE.Group();
+  p.rotation.y = rand(0, TAU);
+  p.position.y = -h * sink;
+  g.add(p);
+  g.position.set(x, 0.05, 0);
+  return g;
 }
 function rbox(w: number, h: number, d: number, mat: THREE.Material, r = 0.12) {
   return new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.2, h / 2.2, d / 2.2)), mat);
@@ -296,7 +313,7 @@ export function giantTree(side: number, roadW: number, far = false): THREE.Group
   const autumn = Math.random() < 0.12;
   const leaf = () => clay(autumn && Math.random() < 0.7 ? pick(AUTUMN) : pick(LEAF), 0.9);
   for (let i = 0; i < (far ? 5 : 7); i++) {
-    const l = lump(rand(3, 5.2), leaf(), far ? 1 : 2, 0.78);
+    const l = leaves(rand(3, 5.2), leaf(), far ? 1 : 2, 0.78);
     l.position.set(rand(-3, 3), h + rand(-2.5, 1.2), rand(-3, 3));
     g.add(l);
   }
@@ -305,7 +322,7 @@ export function giantTree(side: number, roadW: number, far = false): THREE.Group
     const a = rand(0, TAU), y = h * rand(0.55, 0.78), len = rand(4, 6.5);
     const end = new THREE.Vector3(Math.cos(a) * len, y + rand(1, 2.5), Math.sin(a) * len);
     g.add(limb(new THREE.Vector3(0, y, 0), end, r * 0.35, r * 0.18, bark));
-    const l = lump(rand(2.2, 3.2), leaf(), far ? 1 : 2, 0.75);
+    const l = leaves(rand(2.2, 3.2), leaf(), far ? 1 : 2, 0.75);
     l.position.copy(end).add(new THREE.Vector3(0, 0.8, 0));
     g.add(l);
   }
@@ -317,7 +334,7 @@ export function giantTree(side: number, roadW: number, far = false): THREE.Group
     g.add(limb(new THREE.Vector3(0, y - 1.5, 0), mid, r * 0.42, r * 0.28, bark));
     g.add(limb(mid, tip, r * 0.28, r * 0.14, bark));
     for (const f of [0.5, 0.8, 1]) {
-      const l = lump(rand(1.8, 2.8), leaf(), 2, 0.6);
+      const l = leaves(rand(1.8, 2.8), leaf(), 2, 0.6);
       l.position.lerpVectors(new THREE.Vector3(0, y, 0), tip, f).add(new THREE.Vector3(0, 0.9, 0));
       g.add(l);
     }
@@ -366,6 +383,9 @@ export function forestProp(side: number, roadW: number, riverSide: boolean): THR
     return bake(g) as THREE.Group;
   }
   const kind = pick(['fern', 'fern', 'mushrooms', 'stump', 'rock', 'lantern']);
+  const at = side * (roadW / 2 + rand(1.3, 3.4));
+  const real = kind === 'fern' ? scanned(['fern_02'], rand(0.8, 1.2), at) : kind === 'stump' ? scanned(['tree_stump_01', 'tree_stump_02'], rand(0.7, 1.1), at) : kind === 'rock' ? scanned(['rock_moss_set_01', 'rock_moss_set_02'], rand(0.7, 1.3), at) : null;
+  if (real) return real;
   if (kind === 'fern') {
     const mat = clay(pick([0x3f8a45, 0x4f9a4a, 0x5aa652]), 0.9);
     for (let i = 0; i < 9; i++) {
@@ -501,7 +521,7 @@ export function bough(roadW: number): THREE.Group {
   g.add(limb(m, b, 0.45, 0.22, bark));
   for (let i = 0; i < 6; i++) {
     const p = i < 3 ? new THREE.Vector3().lerpVectors(a, m, (i + 1) / 3) : new THREE.Vector3().lerpVectors(m, b, (i - 2) / 3);
-    const l = lump(rand(1.6, 2.6), clay(pick(LEAF), 0.9), 2, 0.6);
+    const l = leaves(rand(1.6, 2.6), clay(pick(LEAF), 0.9), 2, 0.6);
     l.position.copy(p).add(new THREE.Vector3(0, 0.9, 0));
     g.add(l);
   }
@@ -531,7 +551,7 @@ export function ropeBridge(roadW: number) {
     deck.position.set(sx * half, 7.6, 0);
     g.add(deck);
     for (let i = 0; i < 4; i++) {
-      const l = lump(rand(3, 4.5), clay(pick(LEAF), 0.9), 2, 0.75);
+      const l = leaves(rand(3, 4.5), clay(pick(LEAF), 0.9), 2, 0.75);
       l.position.set(sx * half + rand(-2, 2), 17 + rand(-1, 1.5), rand(-2, 2));
       g.add(l);
     }
@@ -647,14 +667,14 @@ export function forestChasm(roadW: number): THREE.Group {
     t.position.set(sx * (roadW / 2 + 5), -8, -5.5);
     g.add(t);
     for (let i = 0; i < 3; i++) {
-      const l = lump(rand(4, 6), clay(pick(LEAF), 0.9), 2, 0.7);
+      const l = leaves(rand(4, 6), clay(pick(LEAF), 0.9), 2, 0.7);
       l.position.set(sx * (roadW / 2 + 5 + rand(-2, 2)), 14 + rand(0, 3), -5.5 + rand(-3, 3));
       g.add(l);
     }
   }
   // Far below: a canopy of treetops and a river.
   for (let i = 0; i < 14; i++) {
-    const l = lump(rand(3, 5), clay(pick(LEAF), 0.9), 1, 0.7);
+    const l = leaves(rand(3, 5), clay(pick(LEAF), 0.9), 1, 0.7);
     l.position.set(rand(-17, 17), -20 + rand(-2, 1), rand(-13, 2));
     g.add(l);
   }
@@ -686,6 +706,17 @@ export function desertScene(side: number, roadW: number): THREE.Group {
     crest.position.set(side * R * 0.3, R * 0.2, 0);
     g.add(crest);
     g.position.x = side * (roadW / 2 + 7 + R * 0.7 + rand(0, 6));
+  } else if (r < 0.75 && KIT.fauna.saguaro) {
+    // A sandstone outcrop from the scans.
+    const c = piece(pick(['namaqualand_cliff_01', 'namaqualand_cliff_02']), 0, rand(14, 22), true);
+    if (c) {
+      c.rotation.y = rand(0, TAU);
+      c.position.y = -0.5;
+      g.add(c);
+    }
+    g.position.x = side * (roadW / 2 + 18 + rand(0, 10));
+    g.userData.side = side;
+    return g;
   } else if (r < 0.75) {
     // A mesa: stacked sandstone layers, rubble at the foot.
     let y = 0, w = rand(6, 10);
@@ -760,6 +791,10 @@ export function desertScene(side: number, roadW: number): THREE.Group {
 export function desertProp(side: number, roadW: number): THREE.Group {
   const g = new THREE.Group();
   const kind = pick(['rocks', 'shrub', 'cactus', 'cactus', 'skull', 'crate', 'flag']);
+  const at = side * (roadW / 2 + rand(1.4, 3.6));
+  const tall = Math.random() < 0.5;
+  const real = kind === 'rocks' ? scanned(['moon_rock_02', 'moon_rock_04'], rand(0.6, 1.2), at) : kind === 'shrub' ? scanned(['wild_rooibos_bush'], rand(0.7, 1.2), at) : kind === 'cactus' ? scanned([tall ? 'saguaro' : 'pear'], tall ? rand(2.6, 4.2) : rand(1, 1.6), at, 0.02) : kind === 'crate' ? scanned(['wooden_crate_01'], rand(0.7, 1), at) : null;
+  if (real) return real;
   if (kind === 'rocks') {
     for (let i = 0; i < 4; i++) {
       const r = lump(rand(0.25, 0.7), clay(pick(ROCK), 0.95), 2, 0.6);
@@ -1010,11 +1045,17 @@ export function caveBay(end: 'in' | 'out' | null, roadW: number): THREE.Group {
   g.add(dune);
   // A shaft of light through a crack in the roof.
   const beam = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.6, 1.6, 6.6, 12, 1, true),
+    new THREE.CylinderGeometry(0.6, 1.6, 6.6, 40, 1, true),
     new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }),
   );
   beam.position.set(rand(-1.5, 1.5), 3.6, rand(-2, 2));
   beam.rotation.z = 0.25;
+  // Dusty light, not a glass cone: thin at its edges, and gone before you run through it.
+  patch(beam.material, 'beam', (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      { vec3 bn = normalize(cross(dFdx(vFogP), dFdy(vFogP)));
+        diffuseColor.a *= pow(abs(dot(bn, normalize(vFogP))), 2.0) * smoothstep(9.0, 26.0, vFogDepth); }`);
+  });
   beam.userData.keep = true;
   beam.userData.noShadow = true;
   g.add(beam);
@@ -1318,7 +1359,7 @@ export function worldGate(world: 'forest' | 'desert', roadW: number, d: { name: 
       const t = new THREE.Mesh(trunkGeo(0.55, 9), clay(0x5c4030, 0.95));
       t.position.set(x, 4.5, 0);
       g.add(t);
-      const l = lump(1.6, clay(pick(LEAF), 0.9), 2, 0.8);
+      const l = leaves(1.6, clay(pick(LEAF), 0.9), 2, 0.8);
       l.position.set(x, 9.4, 0);
       g.add(l);
       const lamp = lump(0.22, clay(0xffd58a, 0.4, { emissive: 0xffb24a, intensity: 1.6 }), 2, 1.2);
@@ -1395,7 +1436,7 @@ export function wildLandmark(world: 'forest' | 'desert', kind: WildKind, side: n
   const tree = (x: number, z: number, h: number) => {
     if (F) {
       put(cyl(0.18, 0.26, h, clay(0x5c4030, 0.95), 8), x, h / 2, z);
-      put(lump(h * 0.32, clay(pick(LEAF), 0.9), 2, 0.9), x, h + h * 0.15, z);
+      put(leaves(h * 0.38, clay(pick(LEAF), 0.9), 2, 0.9) as THREE.Mesh, x, h + h * 0.15, z);
     } else {
       g.add(limb(new THREE.Vector3(x, 0, z), new THREE.Vector3(x + 0.3, h, z), 0.22, 0.14, clay(0x8a5a36, 0.95)));
       for (let i = 0; i < 6; i++) {
@@ -1503,7 +1544,10 @@ export function wildLandmark(world: 'forest' | 'desert', kind: WildKind, side: n
  */
 export class Sandworm {
   group = new THREE.Group();
-  private segs: THREE.Mesh[] = [];
+  /** One continuous ringed body (a tube rebuilt along the arc each frame), not a string of beads. */
+  private body: THREE.Mesh;
+  private bodyPos: THREE.BufferAttribute;
+  private spine: THREE.Vector3[] = [];
   private head = new THREE.Group();
   private jaws: THREE.Object3D[] = [];
   private mound: THREE.Mesh;
@@ -1516,55 +1560,105 @@ export class Sandworm {
   private h = 24;
   private dur = 7;
   private burst = [false, false];
+  private pourT = 0;
+  private spin = 0;
   /** Called when it breaks the surface (for a rumble and a camera nudge). */
   onBreach?: (distance: number) => void;
   static N = 30;
   static GAP = 0.027;
+  /** Rings per body segment and sides per ring of the tube. */
+  static RS = 4;
+  static SIDES = 18;
   /** Portrait phones see a narrow slice of the side: breach nearer the trail and further ahead. */
   narrow = false;
 
+  /** Body radius along the length (0 = head, 1 = tail): a thick neck, then a long taper. */
+  private static radius(t: number) {
+    return 4.4 * (1 - 0.55 * t * t) * (0.86 + 0.14 * Math.min(1, t * 8));
+  }
+
   constructor(dot: THREE.Texture) {
-    // Dark banded hide so it stands out against the pale, hazy sky.
-    const bandA = clay(0x9a5a36, 0.65), bandB = clay(0x6f3c24, 0.65);
-    const seg = new THREE.SphereGeometry(1, 20, 14);
-    for (let i = 0; i < Sandworm.N; i++) {
-      const m = new THREE.Mesh(seg, i % 2 ? bandB : bandA);
-      const r = 4.8 - (i / Sandworm.N) * 2.3;
-      m.scale.set(r, r, r * 0.9);
-      this.segs.push(m);
-      this.group.add(m);
+    const R = Sandworm.N * Sandworm.RS + 1, S = Sandworm.SIDES;
+    for (let i = 0; i < R; i++) this.spine.push(new THREE.Vector3());
+    // Tube: R rings of S+1 vertices (a seam column so the UV-free colours wrap cleanly).
+    const pos = new Float32Array(R * (S + 1) * 3);
+    const col = new Float32Array(R * (S + 1) * 3);
+    const idx: number[] = [];
+    const back = new THREE.Color(0x5e3220), belly = new THREE.Color(0xc99060), groove = new THREE.Color(0x3a1d12), c = new THREE.Color();
+    for (let i = 0; i < R; i++) {
+      // Annular ridges: each segment swells and pinches like a real worm's rings.
+      const ridge = Math.cos(((i % Sandworm.RS) / Sandworm.RS) * TAU);
+      for (let j = 0; j <= S; j++) {
+        const ang = (j / S) * TAU; // 0 = top of the back
+        const up = Math.cos(ang) * 0.5 + 0.5;
+        c.copy(belly).lerp(back, Math.pow(up, 0.8));
+        // Mottled hide: a cheap hash so it isn't flat paint.
+        const n = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453;
+        c.multiplyScalar(0.9 + 0.18 * (n - Math.floor(n)));
+        if (ridge < -0.6) c.lerp(groove, 0.55);
+        c.toArray(col, (i * (S + 1) + j) * 3);
+        if (i < R - 1 && j < S) {
+          const p = i * (S + 1) + j, q = p + S + 1;
+          idx.push(p, q, p + 1, p + 1, q, q + 1);
+        }
+      }
     }
-    // Head: a blunt armoured front with four jaws around a ring of teeth and a dark throat.
-    const plate = clay(0x8a4a2c, 0.55);
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(3.0, 0.7, 10, 28), plate);
+    const geo = new THREE.BufferGeometry();
+    this.bodyPos = new THREE.BufferAttribute(pos, 3);
+    this.bodyPos.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position', this.bodyPos);
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.setIndex(idx);
+    const hide = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0 });
+    this.body = new THREE.Mesh(geo, hide);
+    this.body.frustumCulled = false;
+    this.group.add(this.body);
+    // Head: a ringed collar opening into three fleshy petal jaws, a red throat and two rings of
+    // inward-hooked teeth, like the deep-sea mouths it's modelled on.
+    const plate = clay(0x6a3824, 0.6);
+    const flesh = clay(0xb4483c, 0.45);
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(3.0, 0.75, 12, 32), plate);
     this.head.add(collar);
-    const throat = new THREE.Mesh(new THREE.CircleGeometry(2.6, 28), new THREE.MeshBasicMaterial({ color: 0x2a0f0a, side: THREE.DoubleSide }));
-    throat.position.z = 0.2;
+    const throat = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 0.6, 3.5, 24, 1, true), new THREE.MeshStandardMaterial({ color: 0x3a0c0a, roughness: 0.4, side: THREE.BackSide }));
+    throat.rotation.x = Math.PI / 2;
+    throat.position.z = -1.6;
     this.head.add(throat);
-    const tooth = clay(0xfff1d6, 0.5);
-    for (let i = 0; i < 20; i++) {
-      const a = (i / 20) * TAU;
-      const t = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.9, 6), tooth);
-      t.position.set(Math.cos(a) * 2.3, Math.sin(a) * 2.3, -0.1);
-      t.rotation.z = a + Math.PI / 2;
-      t.rotateX(-0.5);
-      this.head.add(t);
+    const lip = new THREE.Mesh(new THREE.TorusGeometry(2.7, 0.35, 8, 32), flesh);
+    lip.position.z = 0.15;
+    this.head.add(lip);
+    const tooth = clay(0xf3e6c8, 0.4);
+    const toothGeo = new THREE.ConeGeometry(0.18, 1.0, 6);
+    for (const [n, rad, z, tilt] of [[26, 2.35, 0, -0.9], [18, 1.5, -1.0, -1.1]] as const) {
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * TAU + (z ? 0.1 : 0);
+        const t = new THREE.Mesh(toothGeo, tooth);
+        t.position.set(Math.cos(a) * rad, Math.sin(a) * rad, z);
+        t.rotation.z = a + Math.PI / 2;
+        t.rotateX(tilt); // hooked inward, down the throat
+        t.scale.setScalar(0.8 + ((i * 7) % 5) * 0.08);
+        this.head.add(t);
+      }
     }
-    for (let k = 0; k < 4; k++) {
+    for (let k = 0; k < 3; k++) {
       const pivot = new THREE.Group();
-      pivot.rotation.z = (k / 4) * TAU + Math.PI / 4;
-      const jaw = new THREE.Mesh(new THREE.SphereGeometry(3.1, 16, 10, -Math.PI / 4, Math.PI / 2, 0, Math.PI / 2), plate);
-      jaw.material.side = THREE.DoubleSide;
+      pivot.rotation.z = (k / 3) * TAU + Math.PI / 2;
+      const jaw = new THREE.Mesh(new THREE.SphereGeometry(3.2, 18, 10, -Math.PI / 3, (TAU / 3) * 0.96, 0, Math.PI / 2), plate);
+      const inner = new THREE.Mesh(jaw.geometry, flesh);
+      inner.scale.setScalar(0.94);
+      jaw.material = plate;
+      (jaw as THREE.Mesh).material = plate;
+      jaw.add(inner);
       jaw.rotation.x = -Math.PI / 2;
       const hinge = new THREE.Group();
-      hinge.position.y = 2.6;
-      jaw.position.y = -2.6;
+      hinge.position.y = 2.7;
+      jaw.position.y = -2.7;
       hinge.add(jaw);
       pivot.add(hinge);
       this.jaws.push(hinge);
       this.head.add(pivot);
     }
-    this.head.scale.setScalar(1.5);
+    flesh.side = THREE.DoubleSide;
+    this.head.scale.setScalar(1.45);
     this.group.add(this.head);
     this.mound = new THREE.Mesh(lumpGeo(2), clay(0xe3ad70, 0.95));
     this.mound.scale.set(6, 2, 9);
@@ -1572,6 +1666,36 @@ export class Sandworm {
     this.group.add(this.mound);
     this.puffMat = new THREE.SpriteMaterial({ map: dot, color: 0xe9c48e, transparent: true, depthWrite: false, opacity: 0.8 });
     this.group.visible = false;
+  }
+
+  private side = new THREE.Vector3();
+  private tan = new THREE.Vector3();
+  private nrm = new THREE.Vector3();
+  /** Rebuild the tube along the spine. The arc lies in one vertical plane, so a fixed side
+   * vector gives twist-free rings without parallel transport. */
+  private buildBody() {
+    const S = Sandworm.SIDES, R = this.spine.length, p = this.bodyPos.array as Float32Array;
+    this.side.subVectors(this.b, this.a).setY(0).normalize().cross(THREE.Object3D.DEFAULT_UP).normalize();
+    for (let i = 0; i < R; i++) {
+      const c = this.spine[i];
+      const nb = this.spine[Math.max(0, i - 1)], na = this.spine[Math.min(R - 1, i + 1)];
+      this.tan.subVectors(nb, na).normalize();
+      this.nrm.crossVectors(this.side, this.tan).normalize();
+      if (this.nrm.y < 0) this.nrm.negate();
+      const t = i / (R - 1);
+      const ridge = Math.cos(((i % Sandworm.RS) / Sandworm.RS) * TAU);
+      const r = Sandworm.radius(t) * (1 + 0.07 * ridge);
+      for (let j = 0; j <= S; j++) {
+        const ang = (j / S) * TAU;
+        const cy = Math.cos(ang) * r, sx = Math.sin(ang) * r;
+        const o = (i * (S + 1) + j) * 3;
+        p[o] = c.x + this.nrm.x * cy + this.side.x * sx;
+        p[o + 1] = c.y + this.nrm.y * cy + this.side.y * sx;
+        p[o + 2] = c.z + this.nrm.z * cy + this.side.z * sx;
+      }
+    }
+    this.bodyPos.needsUpdate = true;
+    this.body.geometry.computeVertexNormals();
   }
 
   private at(u: number, out: THREE.Vector3) {
@@ -1623,7 +1747,7 @@ export class Sandworm {
       this.mound.visible = true;
       this.mound.position.lerpVectors(this.v.copy(this.a).add(this.w.set(0, 0, 26)), this.a, Math.min(1, this.u + 1));
       this.mound.position.y = 0.2;
-      for (const s of this.segs) s.visible = false;
+      this.body.visible = false;
       this.head.visible = false;
       return;
     }
@@ -1634,25 +1758,42 @@ export class Sandworm {
       this.u = -1;
       this.wait = this.quick ? 1 : rand(9, 15);
       this.group.visible = this.puffs.length > 0;
-      for (const s of this.segs) s.visible = false;
+      this.body.visible = false;
       this.head.visible = false;
       return;
     }
-    // Segments trail the head along the arc; anything still under the sand is simply hidden by it.
-    for (let i = 0; i < this.segs.length; i++) {
-      const u = this.u - (i + 1) * Sandworm.GAP;
-      const s = this.segs[i];
-      this.at(u, s.position);
-      s.visible = s.position.y > -4;
-      this.at(u + 0.01, this.v);
-      s.lookAt(this.v);
+    // The body trails the head along the arc with a slow side-to-side undulation; anything still
+    // under the sand is hidden by the dunes.
+    const R = this.spine.length;
+    for (let i = 0; i < R; i++) {
+      const k = i / Sandworm.RS;
+      this.at(this.u - (k + 0.6) * Sandworm.GAP, this.spine[i]);
+      this.spine[i].addScaledVector(this.side, Math.sin(k * 0.55 - this.u * 16) * Math.min(1, k / 5) * 0.9);
+    }
+    this.body.visible = true;
+    this.buildBody();
+    // Sand pours off the back while it's up: small falling streams from random spots on the arc.
+    this.pourT -= dt;
+    if (this.pourT <= 0 && this.puffs.length < 40) {
+      this.pourT = 0.07;
+      const p = this.spine[Math.floor(Math.random() * R * 0.7)];
+      if (p.y > 2) {
+        const s = new THREE.Sprite(this.puffMat.clone());
+        s.position.set(p.x + rand(-1.5, 1.5), p.y + 2, p.z + rand(-1.5, 1.5));
+        s.scale.setScalar(rand(2.5, 4.5));
+        s.userData.noShadow = true;
+        this.group.add(s);
+        this.puffs.push({ s, v: -rand(6, 10), life: 0, max: rand(1.0, 1.6) });
+      }
     }
     this.at(this.u, this.head.position);
     this.at(this.u + 0.01, this.v);
     this.head.lookAt(this.v);
     this.head.visible = this.head.position.y > -4;
     const open = THREE.MathUtils.smoothstep(this.u, 0.02, 0.2) * (1 - THREE.MathUtils.smoothstep(this.u, 0.55, 0.8));
-    for (const j of this.jaws) j.rotation.x = -open * 0.9;
+    for (const j of this.jaws) j.rotation.x = -open * 1.05; // petals flare back as it opens
+    this.spin += dt * 0.6 * open;
+    this.head.rotateZ(this.spin); // the maw slowly turns, grinding
     if (!this.burst[0] && this.u > 0.01) {
       this.burst[0] = true;
       this.puff(this.a, 12);
@@ -1675,12 +1816,12 @@ export class Sandworm {
     const side = Math.random() < 0.5 ? -1 : 1;
     // Mesas line the trail, so the open view is straight down it: the worm leaps ACROSS the trail
     // far ahead, rising from one side of the dunes and diving into the other.
-    const z = -(this.narrow ? rand(165, 180) : rand(150, 165));
-    const half = this.narrow ? rand(18, 22) : rand(24, 30);
+    const z = -(this.narrow ? rand(112, 128) : rand(105, 122)); // near enough that the haze doesn't swallow the hide
+    const half = this.narrow ? rand(15, 18) : rand(24, 30);
     this.a.set(-side * half, -9, z);
     this.b.set(side * half, -9, z - rand(10, 20));
-    this.h = this.narrow ? rand(30, 34) : rand(23, 26);
-    this.dur = rand(4.2, 4.8);
+    this.h = this.narrow ? rand(25, 28) : rand(21, 24);
+    this.dur = rand(3.1, 3.5); // gone under again before you reach the spot
     this.u = -1;
     this.burst = [false, false];
     this.u = -0.999;

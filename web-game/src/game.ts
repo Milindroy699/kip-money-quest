@@ -367,9 +367,10 @@ export function step(s: State, dtRaw: number) {
   // Critically damped lane change: a push-off, a peak sideways speed mid-way and a brake into
   // the lane, no instant start or dead stop and no overshoot. Settles in ~0.2 s (was 0.11 s linear).
   {
-    const w = 30, h = Math.min(dt, 1 / 30);
-    s.laneV += (w * w * (s.lane - s.laneX) - 2 * w * s.laneV) * h;
-    s.laneX += s.laneV * h;
+    // Solved exactly (not stepped), so it is stable and identical at any frame rate.
+    const w = 30, e = s.laneX - s.lane, c = s.laneV + w * e, k = Math.exp(-w * dt);
+    s.laneX = s.lane + (e + c * dt) * k;
+    s.laneV = (s.laneV - w * c * dt) * k;
     if (Math.abs(s.lane - s.laneX) < 0.002 && Math.abs(s.laneV) < 0.05) { s.laneX = s.lane; s.laneV = 0; }
   }
 

@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { KIT, litTree, sway } from './realism';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type Wild = 'forest' | 'desert';
@@ -43,7 +44,7 @@ function floats(g: THREE.BufferGeometry) {
 }
 
 /** Splits a file into its variants (top-level nodes), bakes their transforms, sits each on the ground. */
-function variants(scene: THREE.Object3D): Variant[] {
+export function variants(scene: THREE.Object3D): Variant[] {
   scene.updateMatrixWorld(true);
   const tops = scene.children.length === 1 && scene.children[0].children.length > 1 && !(scene.children[0] as THREE.Mesh).isMesh ? scene.children[0].children : scene.children;
   const out: Variant[] = [];
@@ -136,6 +137,8 @@ export type Layer = {
   /** How far to sink into the ground, as a share of the height (hides flat model bases). */
   sink?: number;
   tint?: number;
+  /** Wind: how far the tips lean, as a share of the height. */
+  sway?: number;
 };
 
 type Inst = { x: number; z: number; y: number; s: number; yaw: number; flip: number; band: Band; layer: Layer; sp: Species; slot: number; base: number };
@@ -194,6 +197,7 @@ export class Scatter {
     const meshes = v.parts.map((p) => {
       const mat = L.tint ? (p.mat as THREE.MeshStandardMaterial).clone() : p.mat;
       if (L.tint) (mat as THREE.MeshStandardMaterial).color.multiplyScalar(L.tint);
+      if (L.sway) sway(mat, v.size.y, L.sway);
       return new THREE.InstancedMesh(p.geo, mat, 1);
     });
     return { meshes, imp: false, height: L.byLength ? Math.max(v.size.x, v.size.z) : v.size.y, cap: 0, used: 0 };
@@ -203,6 +207,7 @@ export class Scatter {
     const geo = new THREE.PlaneGeometry(im.aspect, 1);
     geo.translate(0, 0.5, 0);
     const mat = new THREE.MeshBasicMaterial({ map: im.tex, alphaTest: 0.42, side: THREE.DoubleSide, color: new THREE.Color(L.tint ?? 1, L.tint ?? 1, L.tint ?? 1) });
+    litTree(mat);
     return { meshes: [new THREE.InstancedMesh(geo, mat, 1)], imp: true, height: 1, cap: 0, used: 0 };
   }
 
@@ -250,6 +255,11 @@ export class Scatter {
   }
 }
 
+/** The cacti come with the animals' pack; list them with the rest of the scans. */
+export function adoptCacti() {
+  for (const k of ['saguaro', 'pear']) if (NATURE && KIT.fauna[k]) NATURE.models[k] = [KIT.fauna[k]];
+}
+
 /** The roadside for each wild world. `rw` = trail width; forest's river sits right of the trail. */
 export function natureLayers(world: Wild, rw: number, river: { x0: number; w: number }): Layer[] {
   const e = rw / 2;
@@ -257,12 +267,12 @@ export function natureLayers(world: Wild, rw: number, river: { x0: number; w: nu
     const shore = river.x0 + river.w + 1;
     const L = (x0: number, x1: number): Band => ({ side: -1, x0: e + x0, x1: e + x1 });
     const far: Band = { side: 1, x0: shore, x1: shore + 30 };
-    const bank: Band = { side: 1, x0: e + 0.7, x1: river.x0 - 0.6 };
+    const bank: Band = { side: 1, x0: e + 0.7, x1: river.x0 - 0.3 };
     return [
       { imps: ['tree_a', 'tree_b', 'tree_c'], count: 64, bands: [L(4, 14), L(10, 26), L(20, 46), far, far], h: [10, 17] },
       { imps: ['pine_a', 'pine_b', 'fir_a', 'fir_b'], count: 70, bands: [L(2.5, 10), L(8, 24), L(18, 40), far, far], h: [6, 12] },
-      { models: ['fern_02'], count: 70, bands: [L(0.6, 6), L(0.6, 6), bank], h: [0.6, 1.1], sink: 0.05 },
-      { models: ['shrub_03', 'shrub_04'], count: 34, bands: [L(1.5, 9), far], h: [0.9, 1.8], sink: 0.05 },
+      { models: ['fern_02'], count: 90, bands: [L(0.5, 7), L(0.5, 4), bank], h: [0.6, 1.1], sink: 0.05, sway: 0.09 },
+      { models: ['shrub_03', 'shrub_04'], count: 34, bands: [L(1.5, 9), far], h: [0.9, 1.8], sink: 0.05, sway: 0.06 },
       { models: ['rock_moss_set_01', 'rock_moss_set_02'], count: 46, bands: [L(0.6, 10), bank, far], h: [0.35, 1.3], shadow: true, sink: 0.12 },
       { models: ['dead_tree_trunk', 'dead_tree_trunk_02'], count: 12, bands: [L(1.5, 12)], h: [5, 9], byLength: true, shadow: true, sink: 0.01 },
       { models: ['tree_stump_01', 'tree_stump_02'], count: 12, bands: [L(1.2, 10)], h: [0.6, 1.1], shadow: true, sink: 0.08 },
@@ -278,7 +288,9 @@ export function natureLayers(world: Wild, rw: number, river: { x0: number; w: nu
     { models: ['namaqualand_boulder_02', 'namaqualand_boulder_04', 'namaqualand_boulders_01'], count: 30, bands: [...B(3, 14), ...B(10, 30)], h: [1.2, 4.5], shadow: true, sink: 0.12 },
     { models: ['quiver_tree_01', 'quiver_tree_02'], count: 11, bands: B(4, 26), h: [4, 7.5], shadow: true },
     { models: ['dead_quiver_trunk'], count: 8, bands: B(3, 20), h: [2.5, 4.5], shadow: true },
-    { models: ['wild_rooibos_bush'], count: 30, bands: B(0.8, 16), h: [0.5, 1.2], sink: 0.05, tint: 2.2 },
+    { models: ['saguaro'], count: 9, bands: B(2.5, 24), h: [3, 6], shadow: true, sink: 0.01 },
+    { models: ['pear'], count: 8, bands: B(1, 12), h: [0.9, 1.7], shadow: true, sink: 0.03 },
+    { models: ['wild_rooibos_bush'], count: 30, bands: B(0.8, 16), h: [0.5, 1.2], sink: 0.05, tint: 2.2, sway: 0.06 },
     { models: ['dry_branches_medium_01'], count: 16, bands: B(0.6, 8), h: [0.25, 0.5], sink: 0.1, tint: 1.6 },
     { models: ['moon_rock_02', 'moon_rock_04'], count: 34, bands: B(0.6, 10), h: [0.2, 0.7], shadow: true, sink: 0.2 },
     { models: ['wooden_crate_01'], count: 8, bands: B(1.2, 5), h: [0.6, 0.9], shadow: true },

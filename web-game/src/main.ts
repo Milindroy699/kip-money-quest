@@ -7,6 +7,7 @@ import { boards, type BoardRow, type Boards, cleanContact, cleanName, joinWaitli
 import { initAnalytics, track } from './analytics';
 import { loadModels } from './models';
 import { loadNature } from './nature';
+import { loadRealism } from './realism';
 import { Music } from './music';
 import { DISTRICTS } from './landmarks';
 import { switchWorld, WORLD, WORLD_DISTRICTS, WORLDS } from './theme';
@@ -50,7 +51,9 @@ const modelsLoad = loadModels(WORLD === 'city');
 // Forest/desert: the realistic scenery pack (instanced photo-scanned assets) is the world itself,
 // so wait for it (up to 15 s on a slow line; without it the clay roadside stands in).
 const natureLoad = WORLD === 'city' ? Promise.resolve() : loadNature(WORLD).catch(() => undefined);
+const realismLoad = loadRealism();
 await Promise.all([
+  Promise.race([realismLoad, new Promise((r) => window.setTimeout(r, 15000))]),
   Promise.race([modelsLoad, new Promise((r) => window.setTimeout(r, 2500))]),
   Promise.race([natureLoad, new Promise((r) => window.setTimeout(r, 15000))]),
 ]);

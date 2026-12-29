@@ -15,17 +15,14 @@ import { type Ent, JUMP_TIME, LEAP_TIME, jumpHeight, jumpNeed, LANE_W, SPOTS, ty
 import { hasModel, model, vehicle, MODEL_HEIGHT, type ModelName } from './models';
 import { buildLandmark, PAIRS, DISTRICT_LEN, DISTRICTS, districtGate, sign, standee, type LandmarkKind, type PropArt } from './landmarks';
 import { bake } from './bake';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import * as B from './biomes';
-import { NATURE, natureCrossing, natureLayers, natureObstacle, naturePost, Scatter, type Block, type Wild } from './nature';
+import { adoptCacti, NATURE, natureCrossing, natureLayers, natureObstacle, naturePost, Scatter, type Block, type Wild } from './nature';
+import * as R from './realism';
 import { PAL, WORLD, WORLD_DISTRICTS } from './theme';
 
-const SKY_TOP = PAL.skyTop;
-const SKY_MID = PAL.skyMid;
-const SKY_LOW = PAL.skyLow;
 const FOG = PAL.fog;
 const CITY = WORLD === 'city';
 const FOREST = WORLD === 'forest';
@@ -44,16 +41,18 @@ const LOW_END =
   ANDROID &&
   ((navigator.hardwareConcurrency ?? 8) <= 4 || ((navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 8) <= 4);
 const MOBILE = typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-const SUN_DIR = new THREE.Vector3(-0.32, 0.1, -1).normalize();
+const SUN_DIR = R.SUN;
 const ROAD_W = LANE_W * 3 + 1.6;
 /** Forest: a river runs along the right of the trail, from the bank's edge out to the far shore. */
-const RIVER_X0 = ROAD_W / 2 + 5;
+const RIVER_X0 = ROAD_W / 2 + 2.5;
 const RIVER_W = 20;
 /** Metres between a linked pair of places. */
 const PAIR_GAP = 20;
 // Test aid: ?vehicle=auto makes all traffic that model.
 const TEST_VEHICLE = new URLSearchParams(location.search).get('vehicle');
 const TEST_TUNNEL = new URLSearchParams(location.search).has('tunnel');
+/** Test aid: ?q=0..4 pins the quality tier. */
+const LOCK_Q = new URLSearchParams(location.search).get('q');
 const SEG = 10;
 const SIDE_COUNT = 22;
 
@@ -142,7 +141,10 @@ function curve(m: THREE.Material) {
       '#include <project_vertex>\n' + CURVE_GLSL,
     );
     if (clay) clayShader(sh);
+    (m.userData.patch as ((s: typeof sh) => void) | undefined)?.(sh);
   };
+  // Each surface patch is its own program; without this three would reuse the first one it compiled.
+  m.customProgramCacheKey = () => `curve|${clay ? 'clay' : ''}|${m.userData.patchKey ?? ''}`;
   m.needsUpdate = true;
 }
 /**
@@ -168,17 +170,23 @@ function clayShader(sh: THREE.WebGLProgramParametersWithUniforms) {
     float clayH;
     ` +
     sh.fragmentShader
+      // Weathering: grain, blotches and streaks in the colour, and dirt gathering toward the ground.
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        { float big = clayNoise(vClay * 0.9), streak = clayNoise(vClay * vec3(6.0, 0.55, 6.0));
+          float wx = 0.68 + big * 0.32 + streak * 0.36;
+          wx *= mix(0.72, 1.0, smoothstep(0.0, 1.1, vClay.y + big * 0.4));
+          diffuseColor.rgb *= mix(1.0, wx, uClayFx * ${CITY ? '0.55' : '1.0'}); }`)
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
-        clayH = clayNoise(vClay * 9.0) * 0.6 + clayNoise(vClay * 31.0) * 0.4;
+        clayH = clayNoise(vClay * vec3(9.0, ${CITY ? '9.0' : '2.2'}, 9.0)) * 0.6 + clayNoise(vClay * 31.0) * 0.4;
         {
           vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
           float dhx = dFdx(clayH), dhy = dFdy(clayH);
           vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx);
           float det = dot(dpx, r1);
           vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
-          normal = normalize(abs(det) * normal - grad * 0.014 * uClayFx);
+          normal = normalize(abs(det) * normal - grad * ${CITY ? '0.014' : '0.05'} * uClayFx);
         }`,
       )
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = clamp(roughnessFactor + (clayH - 0.5) * 0.4 * uClayFx, 0.35, 1.0);')
@@ -194,7 +202,7 @@ function clayShader(sh: THREE.WebGLProgramParametersWithUniforms) {
             float back = clamp(dot(-normal, L) * 0.5 + 0.5, 0.0, 1.0);
             sss = diffuseColor.rgb * vec3(1.0, 0.62, 0.45) * pow(back, 2.5) * (0.4 + rim) * 0.32;
           #endif
-          outgoingLight += (sss + diffuseColor.rgb * vec3(1.0, 0.86, 0.72) * rim * 0.3) * uClayFx;
+          outgoingLight += (sss + diffuseColor.rgb * vec3(1.0, 0.86, 0.72) * rim * 0.3) * uClayFx * ${CITY ? '0.7' : '0.35'};
         }
         #include <opaque_fragment>`,
       );
@@ -247,20 +255,18 @@ const GradeShader = {
       // Vibrance: lift dull colours more than already-saturated ones (keeps the clay pastels, avoids neon).
       float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
       float sat = mx - mn;
-      c.rgb = mix(vec3(l), c.rgb, 1.0 + 0.32 * uRich * (1.0 - sat));
+      c.rgb = mix(vec3(l), c.rgb, 1.0 + 0.42 * uRich * (1.0 - sat));
       // Golden-hour split tone: warm highlights, soft plum shadows (the Melt's palette).
       c.rgb *= mix(uCool, uWarm, smoothstep(0.15, 0.75, l));
       // Gentle filmic S-curve, with lifted blacks so it stays soft and toy-like.
       c.rgb = clamp(c.rgb, 0.0, 1.0);
-      c.rgb = mix(c.rgb, c.rgb * c.rgb * (3.0 - 2.0 * c.rgb), 0.4 * uRich);
-      c.rgb = c.rgb * 0.985 + 0.01;
+      c.rgb = mix(c.rgb, c.rgb * c.rgb * (3.0 - 2.0 * c.rgb), 0.55 * uRich);
       // Warm glow from the sun side of the frame (top), then vignette.
-      c.rgb += vec3(0.025, 0.012, 0.0) * smoothstep(0.45, 1.0, vUv.y) * uRich;
-      vec2 d = (vUv - 0.5) * vec2(1.0, 1.15);
+            vec2 d = (vUv - 0.5) * vec2(1.0, 1.15);
       c.rgb *= 1.0 - smoothstep(0.18, 0.75, dot(d, d) * 1.6) * 0.32;
       // Fine grain (also dithers away gradient banding in the sky).
       // Printed-poster grain, strongest in the mid-tones (like a risograph print).
-      c.rgb += (rnd(vUv * 900.0 + uTime) - 0.5) * (0.018 + 0.03 * l * (1.0 - l) * 4.0 * 0.5);
+      c.rgb += (rnd(vUv * 900.0 + uTime) - 0.5) * 0.016;
       gl_FragColor = c;
     }`,
 };
@@ -270,17 +276,25 @@ const GradeShader = {
  * in a fixed band and scroll in the shader (uScroll), so nothing is recycled on the CPU. The curved
  * world bend is applied too, so they sit on the same horizon as everything else.
  */
-interface FieldOpts { inner?: [number, number]; depth?: number; base?: number; tip?: number; greens?: number[]; blooms?: number[]; bloomRate?: number }
+interface FieldOpts { inner?: [number, number]; depth?: number | [number, number]; h?: [number, number]; blades?: number; clump?: boolean; base?: number; tip?: number; greens?: number[]; blooms?: number[]; bloomRate?: number }
 function grassField(count: number, len: number, o: FieldOpts = {}) {
   const blade = new THREE.BufferGeometry();
   const pos: number[] = [], col: number[] = [];
   const base = new THREE.Color(o.base ?? 0x6f9e4f), tip = new THREE.Color(o.tip ?? 0xd4e69c);
-  for (let b = 0; b < 5; b++) {
-    const a = (b / 5) * Math.PI + Math.random() * 0.4, w = 0.06 + Math.random() * 0.03, h = 0.2 + Math.random() * 0.14;
-    const lean = (Math.random() - 0.5) * 0.18, ox = (Math.random() - 0.5) * 0.18, oz = (Math.random() - 0.5) * 0.18;
-    const cx = Math.cos(a) * w, cz = Math.sin(a) * w;
-    pos.push(ox - cx, 0, oz - cz, ox + cx, 0, oz + cz, ox + lean, h, oz + lean * 0.5);
-    col.push(base.r, base.g, base.b, base.r, base.g, base.b, tip.r, tip.g, tip.b);
+  // Curved, tapering blades (two segments each), dark at the root and sunlit at the tip.
+  const nb = o.blades ?? 5, [h0, h1] = o.h ?? [0.2, 0.34];
+  for (let b = 0; b < nb; b++) {
+    const a = Math.random() * Math.PI * 2, bw = 0.018 + Math.random() * 0.016, h = h0 + Math.random() * (h1 - h0);
+    const spread = o.clump ? 0.05 : 0.26;
+    const ox = (Math.random() - 0.5) * spread * 2, oz = (Math.random() - 0.5) * spread * 2;
+    const lx = Math.cos(a) * h * (o.clump ? 0.55 : 0.32), lz = Math.sin(a) * h * (o.clump ? 0.55 : 0.32);
+    const cx = -Math.sin(a) * bw + bw * 0.6, cz = Math.cos(a) * bw;
+    const m = base.clone().lerp(tip, 0.5);
+    const A = [ox - cx, 0, oz - cz], B = [ox + cx, 0, oz + cz];
+    const C = [ox + lx * 0.35 - cx * 0.75, h * 0.58, oz + lz * 0.35 - cz * 0.75], D = [ox + lx * 0.35 + cx * 0.75, h * 0.58, oz + lz * 0.35 + cz * 0.75];
+    const T = [ox + lx, h, oz + lz];
+    pos.push(...A, ...B, ...C, ...C, ...B, ...D, ...C, ...D, ...T);
+    for (const k of [base, base, m, m, base, m, m, m, tip]) col.push(k.r, k.g, k.b);
   }
   blade.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   blade.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -293,7 +307,8 @@ function grassField(count: number, len: number, o: FieldOpts = {}) {
   for (let i = 0; i < count; i++) {
     const side = i % 2 ? 1 : -1;
     // Dense along the pavement edge, thinning out behind (mostly hidden by buildings anyway).
-    const d = Math.pow(Math.random(), 2.4) * (o.depth ?? 8);
+    const depth = Array.isArray(o.depth) ? o.depth[side < 0 ? 0 : 1] : o.depth ?? 8;
+    const d = Math.pow(Math.random(), 1.9) * depth;
     const inner = o.inner ? o.inner[side < 0 ? 0 : 1] : 5.15;
     off.set([side * (ROAD_W / 2 + inner + d), Math.random() * len, 0.6 + Math.random() * 0.4, Math.random() * 6.28], i * 4);
     const f = Math.random() < (o.bloomRate ?? 0.06) ? flowers[(Math.random() * 4) | 0] : null;
@@ -307,9 +322,9 @@ function grassField(count: number, len: number, o: FieldOpts = {}) {
   mat.userData.curved = true; // has its own bend below; don't let prepare() replace this shader
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms, { uBend: BEND, uHill: HILL });
-    sh.vertexShader = 'uniform vec2 uBend; uniform vec3 uHill; uniform float uScroll; uniform float uTime; uniform float uLen; attribute vec4 aOff; attribute vec3 aTint; varying vec3 vTint;\n' + sh.vertexShader
+    sh.vertexShader = 'uniform vec2 uBend; uniform vec3 uHill; uniform float uScroll; uniform float uTime; uniform float uLen; attribute vec4 aOff; attribute vec3 aTint; varying vec3 vTint; varying float vTip;\n' + sh.vertexShader
       .replace('#include <begin_vertex>', `
-        vec3 transformed = position;
+        vec3 transformed = position; vTip = position.y;
         float cr = cos(aOff.w), sr = sin(aOff.w);
         transformed.xz = mat2(cr, -sr, sr, cr) * transformed.xz;
         transformed *= aOff.z;
@@ -318,16 +333,21 @@ function grassField(count: number, len: number, o: FieldOpts = {}) {
         float gust = sin(uTime * 1.7 + zz0 * 0.21 + aOff.x * 0.3) * 0.6 + sin(uTime * 3.1 + aOff.y) * 0.25;
         transformed.x += gust * 0.35 * hh;
         transformed.z += cos(uTime * 1.3 + aOff.y * 0.5) * 0.12 * hh;
-        transformed += vec3(aOff.x, 0.0, zz0);
+        transformed += vec3(aOff.x, abs(aOff.x) < ${(ROAD_W / 2 + 5).toFixed(2)} ? 0.22 : 0.0, zz0);
         vTint = aTint;`)
       .replace('#include <project_vertex>', '#include <project_vertex>\n' + CURVE_GLSL);
-    sh.fragmentShader = 'varying vec3 vTint;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= vTint;');
+    // Backlit: the low sun glows through the tips of blades that stand between it and the camera.
+    sh.fragmentShader = 'varying vec3 vTint; varying float vTip;\n' + sh.fragmentShader
+      .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= vTint;')
+      .replace('#include <opaque_fragment>', `{ vec3 gd = normalize((vec4(vFogP, 0.0) * viewMatrix).xyz); float th = pow(max(dot(gd, vec3(${SUN_DIR.toArray().map((x) => x.toFixed(4)).join(',')})), 0.0), 5.0);
+        outgoingLight += diffuseColor.rgb * vec3(1.5, 1.25, 0.6) * th * smoothstep(0.08, 0.5, vTip); }
+        #include <opaque_fragment>`);
   };
   const mesh = new THREE.Mesh(g, mat);
   mesh.frustumCulled = false;
   mesh.receiveShadow = false; // shadow lookups on thousands of blades cost more than they show
   mesh.userData.noShadow = true;
-  return { mesh, uniforms };
+  return { mesh, uniforms, count };
 }
 
 /**
@@ -357,7 +377,7 @@ function bushField(count: number, len: number, o: FieldOpts = {}) {
   const blooms = (o.blooms ?? [0xf48fb1, 0xf39a6b, 0xf6c94c]).map((c) => new THREE.Color(c));
   for (let i = 0; i < count; i++) {
     const side = i % 2 ? 1 : -1;
-    const d = Math.pow(Math.random(), 1.6) * (o.depth ?? 7);
+    const d = Math.pow(Math.random(), 1.6) * (typeof o.depth === 'number' ? o.depth : 7);
     const inner = o.inner ? o.inner[side < 0 ? 0 : 1] + 0.55 : 5.7;
     off.set([side * (ROAD_W / 2 + inner + d), Math.random() * len, 0.55 + Math.random() * 0.95, Math.random() * 6.28], i * 4);
     const c = Math.random() < (o.bloomRate ?? 0.12) ? blooms[(Math.random() * blooms.length) | 0] : greens[(Math.random() * greens.length) | 0];
@@ -394,7 +414,7 @@ function bushField(count: number, len: number, o: FieldOpts = {}) {
 
 /** Clears depth (to the far plane) over the jump's gap, painting the warm haze far below. */
 const HOLE_MAT = new THREE.ShaderMaterial({
-  uniforms: { uBend: BEND, uHill: HILL, uFog: { value: new THREE.Color(FOG) }, uDeep: { value: new THREE.Vector3(...PAL.deep) } },
+  uniforms: { uBend: BEND, uHill: HILL, uFog: { value: new THREE.Color(...R.A.away).lerp(new THREE.Color(...R.A.sun), 0.25) }, uDeep: { value: new THREE.Vector3(...PAL.deep) } },
   vertexShader: 'uniform vec2 uBend; uniform vec3 uHill; varying float vDist; void main(){ vec4 mvPosition = modelViewMatrix * vec4(position, 1.0); vDist = -mvPosition.z; ' + CURVE_GLSL + ' }',
   // Fogged like the world: far away the gap melts into the haze (no hard line on the horizon).
   fragmentShader: 'uniform vec3 uFog; uniform vec3 uDeep; varying float vDist; void main(){ float f = smoothstep(30.0, 120.0, vDist); gl_FragColor = vec4(mix(uDeep, uFog, f), 1.0); gl_FragDepth = 1.0; }',
@@ -444,37 +464,47 @@ void main(){
   vDist = -mvPosition.z;
   ${CURVE_GLSL}
 }`;
-const WATER_FS = `uniform sampler2D tDiffuse; uniform vec3 color; uniform float uTime; uniform float uScroll; uniform vec3 uFog; uniform vec2 uFogR; uniform vec3 uSkyA; uniform vec3 uSkyB;
+const WATER_FS = `uniform sampler2D tDiffuse; uniform vec3 color; uniform float uTime; uniform float uScroll; uniform vec3 uFog; uniform vec2 uFogR;
 varying vec4 vUv; varying vec3 vW; varying float vDist;
+${R.NOISE}
+${R.SKY_GLSL}
+float wave(vec2 p){ float t = uTime;
+  return rNoise(p * vec2(0.9, 0.55) + vec2(t * 0.25, t * 0.75)) * 0.55 + rNoise(p * vec2(2.3, 1.5) + vec2(-t * 0.4, t * 1.3)) * 0.3 + rNoise(p * vec2(6.0, 4.0) + vec2(t * 0.6, t * 2.1)) * 0.15; }
 void main(){
   vec2 p = vec2(vW.x, vW.z - uScroll);
-  float t = uTime;
-  vec2 rip = vec2(sin(p.y * 0.8 + t * 1.7) + 0.6 * sin(p.x * 1.9 - t * 1.2 + p.y * 0.4), cos(p.x * 1.2 + t * 1.4) + 0.6 * sin(p.y * 2.1 - t * 0.9));
+  float off = vW.x - ${RIVER_X0.toFixed(2)};
+  // Ripple normal from the wave height; it calms with distance so the far water stays a clean mirror.
+  float e = 0.07 + vDist * 0.004, h = wave(p);
+  float calm = 1.0 / (1.0 + vDist * 0.035);
+  vec3 n = normalize(vec3((h - wave(p + vec2(e, 0.0))) / e * 0.34 * calm, 1.0, (h - wave(p + vec2(0.0, e))) / e * 0.34 * calm));
+  vec3 V = normalize(vW - cameraPosition);
+  vec3 rd = reflect(V, n); rd.y = abs(rd.y) + 0.01;
+  vec3 sky = skyCol(rd);
   vec3 refl;
   #ifdef REFLECT
     vec4 uv = vUv;
-    uv.xy += rip * 0.007 * uv.w;
+    uv.xy += n.xz * 0.11 * uv.w;
     refl = texture2DProj(tDiffuse, uv).rgb;
   #else
-    // Painted mirror: the far bank's trees (dark greens with trunk streaks) on the far half,
-    // the sky on the near half, more trees the further you look (grazing angle).
-    float h = clamp(0.55 + rip.x * 0.05, 0.0, 1.0);
-    vec3 sky = mix(uSkyB, uSkyA, h);
-    float trunks = smoothstep(0.6, 1.0, sin(vW.z * 0.55 + rip.x * 0.4) * 0.5 + 0.5);
-    vec3 trees = mix(vec3(0.06, 0.17, 0.1), vec3(0.11, 0.07, 0.05), trunks * 0.6);
-    float far = smoothstep(${(RIVER_X0 + RIVER_W * 0.2).toFixed(1)}, ${(RIVER_X0 + RIVER_W * 0.75).toFixed(1)}, vW.x + rip.y * 0.8 + smoothstep(25.0, 110.0, vDist) * 8.0);
-    refl = mix(sky, trees, far);
+    // No mirror pass: the photographed sky, with the far bank's tree line standing in it.
+    float edge = 0.2 + 0.1 * rNoise(vec2(vW.z * 0.22 - uScroll * 0.22, 3.0)) + 0.05 * rNoise(vec2((vW.z - uScroll) * 0.9, 9.0));
+    float line = smoothstep(edge + 0.04, edge - 0.04, rd.y / max(0.25, abs(rd.x) + abs(rd.z) * 0.35));
+    refl = mix(sky, vec3(0.035, 0.06, 0.025) * (0.7 + 0.8 * rNoise(vec2((vW.z - uScroll) * 0.6, rd.y * 20.0))), line * 0.9);
   #endif
-  float off = vW.x - ${RIVER_X0.toFixed(2)};
-  // Water darkens and tints what it mirrors; grazing angles (far away) mirror more.
-  refl *= vec3(0.72, 0.9, 0.92);
-  vec3 deep = vec3(0.025, 0.12, 0.13), shallow = vec3(0.09, 0.27, 0.23);
-  float fres = 0.32 + 0.4 * smoothstep(4.0, 70.0, vDist);
-  vec3 col = mix(mix(shallow, deep, smoothstep(0.0, 6.0, off)), refl, fres);
-  float glint = pow(max(0.0, sin(p.x * 2.3 + rip.y * 2.0 + t) * sin(p.y * 1.7 - t * 1.3 + rip.x)), 18.0);
-  col += glint * vec3(1.0, 0.9, 0.7) * 0.75;
-  col += vec3(0.55) * (1.0 - smoothstep(0.0, 0.55 + 0.25 * rip.x, off)) * 0.4;
-  gl_FragColor = vec4(mix(col, uFog, smoothstep(uFogR.x * 1.4, uFogR.y * 1.25, vDist) * 0.9), 1.0);
+  float fres = 0.04 + 0.96 * pow(1.0 - clamp(dot(-V, n), 0.0, 1.0), 4.0);
+  // Clear at the edge (stones show through), bottle-green in the middle.
+  vec3 bed = mix(vec3(0.17, 0.13, 0.07), vec3(0.08, 0.1, 0.05), rFbm(p * 1.7)) ;
+  vec3 deep = vec3(0.012, 0.055, 0.045);
+  vec3 body = mix(bed, deep, smoothstep(0.0, 3.4, off));
+  vec3 col = mix(body, refl, clamp(fres * 1.15, 0.12, 0.96));
+  // Sun glitter: sharp sparkles on the facets that face it.
+  float g = pow(max(dot(rd, normalize(vec3(${SUN_DIR.x.toFixed(3)}, 0.3, ${SUN_DIR.z.toFixed(3)}))), 0.0), 160.0);
+  col += vec3(1.0, 0.82, 0.5) * g * 5.0;
+  // Broken foam where it meets the bank, and streaks on the current.
+  float foam = smoothstep(0.55, 0.0, off - 0.25 * h) * smoothstep(0.42, 0.62, rFbm(p * 3.0 + vec2(0.0, uTime * 0.8)));
+  foam += smoothstep(0.7, 0.86, rNoise(vec2(p.x * 1.6, p.y * 0.22 + uTime * 0.5))) * 0.22 * calm;
+  col = mix(col, vec3(0.75, 0.8, 0.76), clamp(foam, 0.0, 0.8));
+  gl_FragColor = vec4(mix(col, uFog, smoothstep(uFogR.x, uFogR.y, vDist) * 0.9), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -484,8 +514,7 @@ function riverWater() {
     uScroll: { value: 0 },
     uFog: { value: new THREE.Color(FOG) },
     uFogR: { value: new THREE.Vector2(PAL.fogNear, PAL.fogFar) },
-    uSkyA: { value: new THREE.Color(SKY_MID) },
-    uSkyB: { value: new THREE.Color(SKY_LOW) },
+    uSky: R.SKY,
     uBend: BEND,
     uHill: HILL,
   };
@@ -594,7 +623,9 @@ export class World {
   private speedPass!: ShaderPass;
   private petals!: THREE.Points;
   private snow: THREE.Points | null = null;
-  private clouds: THREE.Mesh[] = [];
+  private fauna!: R.Fauna;
+  private shafts?: THREE.Mesh;
+  private roadNor?: THREE.Texture;
   /** Set pieces placed along the journey, by road distance from the start. */
   private placed: { at: number; obj: THREE.Object3D; animate?: (t: number) => void; len: number; side: number }[] = [];
   private plan: { at: number; side?: number; make: () => { obj: THREE.Object3D; animate?: (t: number) => void; len: number; side: number } }[] = [];
@@ -606,7 +637,7 @@ export class World {
   private train?: THREE.Mesh;
   private halo = new THREE.Mesh(new THREE.RingGeometry(1.0, 1.35, 40), new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.9, depthWrite: false }));
   private mats = {
-    coin: new THREE.MeshStandardMaterial({ color: 0xffd23f, metalness: 0.15, roughness: 0.35, emissive: 0xb07800, emissiveIntensity: 0.55 }),
+    coin: new THREE.MeshStandardMaterial({ color: 0xffd65a, metalness: 0.8, roughness: 0.3, emissive: 0xffb000, emissiveIntensity: 0.16, envMapIntensity: 2.6 }),
     coinEdge: new THREE.MeshStandardMaterial({ color: 0xe8a800, metalness: 0.1, roughness: 0.4, emissive: 0x8a5a00, emissiveIntensity: 0.5 }),
     gate: new THREE.MeshStandardMaterial({ color: 0x22b573, roughness: 0.5 }),
     gateGlow: new THREE.MeshBasicMaterial({ color: 0x5df2a8, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
@@ -626,7 +657,7 @@ export class World {
     autoYellow: new THREE.MeshStandardMaterial({ color: 0xffcc2e, roughness: 0.45 }),
     glass: new THREE.MeshStandardMaterial({ color: 0x9fd3e8, roughness: 0.1, transparent: true, opacity: 0.5 }),
     cow: new THREE.MeshStandardMaterial({ color: 0xefe6da, roughness: 0.9 }),
-    concrete: new THREE.MeshStandardMaterial({ color: 0xd8cfc4, roughness: 0.9 }),
+    concrete: new THREE.MeshStandardMaterial({ color: 0xb3aaa0, roughness: 0.9 }),
     rail: new THREE.MeshStandardMaterial({ color: 0x3b3f4a, roughness: 0.6, metalness: 0.3 }),
     wire: new THREE.LineBasicMaterial({ color: 0x2b2633 }),
     shutter: new THREE.MeshStandardMaterial({ color: 0x8f97a3, roughness: 0.5, metalness: 0.4 }),
@@ -652,41 +683,17 @@ export class World {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = PAL.exposure;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const s = this.scene;
-    // Sky: a sunset gradient with a glowing sun low over the far end of the road.
-    const skyMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: { top: { value: new THREE.Color(SKY_TOP) }, mid: { value: new THREE.Color(SKY_MID) }, low: { value: new THREE.Color(SKY_LOW) }, sun: { value: SUN_DIR } },
-      vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: `
-        uniform vec3 top; uniform vec3 mid; uniform vec3 low; uniform vec3 sun; varying vec3 vDir;
-        void main(){
-          float h = clamp(vDir.y, -0.1, 1.0);
-          vec3 c = mix(low, mid, smoothstep(0.0, 0.18, h));
-          c = mix(c, top, smoothstep(0.18, 0.6, h));
-          float s = max(dot(normalize(vDir), sun), 0.0);
-          c += vec3(1.0, 0.85, 0.55) * (pow(s, 900.0) * 3.0 + pow(s, 30.0) * 0.45 + pow(s, 4.0) * 0.12);
-          gl_FragColor = vec4(c, 1.0);
-        }`,
-    });
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(320, 32, 16), skyMat);
-    sky.renderOrder = -3;
-    s.add(sky);
+    // Sky: a real photographed HDR sky, which also lights the whole scene.
+    const sky = R.buildSky(this.renderer, s);
     s.fog = new THREE.Fog(FOG, PAL.fogNear, PAL.fogFar);
 
-    s.add(new THREE.HemisphereLight(PAL.hemiSky, PAL.hemiGround, PAL.hemi));
-    // Soft image-based light: gives the clay models gentle form and a warm sheen on rounded edges.
-    const pm = new THREE.PMREMGenerator(this.renderer);
-    s.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-    s.environmentIntensity = 0.22;
-    pm.dispose();
+    s.add(new THREE.HemisphereLight(PAL.hemiSky, PAL.hemiGround, PAL.hemi * 0.28));
     // Warm fill from behind the camera, so Kip and the street fronts aren't flat against the low sun.
     const fill = new THREE.DirectionalLight(PAL.fill, 0.35);
     fill.position.set(6, 8, 18);
@@ -723,7 +730,17 @@ export class World {
     });
     this.roadTex.wrapT = THREE.RepeatWrapping;
     this.roadTex.repeat.set(1, 30);
+    if (CITY && R.KIT.road) this.paintStreet();
     const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_W, 300, 1, 150), new THREE.MeshStandardMaterial({ map: this.roadTex, roughness: 0.95 }));
+    if (CITY && R.KIT.road) {
+      const rm = road.material as THREE.MeshStandardMaterial;
+      const nor = R.KIT.road.normal.clone();
+      nor.repeat.set(3, 90);
+      this.roadNor = nor;
+      rm.normalMap = nor;
+      rm.normalScale.set(0.9, 0.9);
+      R.wetRoad(rm);
+    }
     road.rotation.x = -Math.PI / 2;
     road.position.z = -130;
     road.receiveShadow = true;
@@ -754,10 +771,26 @@ export class World {
     for (const side of [-1, 1]) {
       const pave = new THREE.Mesh(new THREE.BoxGeometry(5, 0.25, 300, 1, 1, 150), new THREE.MeshStandardMaterial({ map: this.sideTex, roughness: 0.9 }));
       pave.position.set(side * (ROAD_W / 2 + 2.5), 0.12, -130);
+      if (FOREST && side > 0) {
+        pave.scale.x = 0.5; // the river runs close by: a narrow bank
+        pave.position.x = ROAD_W / 2 + 1.25;
+      }
+      if (CITY && R.KIT.pave) {
+        const pm = pave.material as THREE.MeshStandardMaterial;
+        const map = R.KIT.pave.map.clone(), nor = R.KIT.pave.normal.clone();
+        for (const x of [map, nor]) {
+          x.repeat.set(2, 120);
+          x.offset = this.sideTex.offset;
+          x.anisotropy = 4;
+        }
+        this.sideTile = 2.5;
+        Object.assign(pm, { map, normalMap: nor, color: new THREE.Color(1.5, 1.42, 1.36) });
+        R.wetRoad(pm, 0.55);
+      }
       pave.receiveShadow = true;
       pave.renderOrder = -2;
       s.add(pave);
-      const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 300, 1, 100), new THREE.MeshStandardMaterial({ color: PAL.ground, roughness: 0.95 }));
+      const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 300, DESERT ? 26 : 1, 150), new THREE.MeshStandardMaterial({ color: PAL.ground, roughness: 0.95 }));
       ground.rotation.x = -Math.PI / 2;
       ground.position.set(FOREST && side > 0 ? RIVER_X0 + RIVER_W + 30 : side * (ROAD_W / 2 + 34), 0.01, -130); // forest: the far shore, past the river
       ground.renderOrder = -2;
@@ -784,6 +817,14 @@ export class World {
       s.add(kerb);
     }
     if (!CITY && NATURE) this.realGround(road, verges);
+    verges.forEach((v, i) => {
+      const m = v.material as THREE.MeshStandardMaterial;
+      if (FOREST) R.variedGround(m, [0.5, 0.62, 0.36], [0.72, 0.98, 0.42], 'moss');
+      if (CITY && i % 2 === 1) R.variedGround(m, [0.5, 0.46, 0.34], [0.62, 0.72, 0.4], 'lot');
+      if (DESERT) R.variedGround(m, [1.0, 0.9, 0.78], [1.14, 1.04, 0.92], 'dune', i % 2 === 1);
+    });
+    if (FOREST) R.variedGround(road.material as THREE.MeshStandardMaterial, [0.62, 0.62, 0.55], [0.95, 0.92, 0.84], 'trail');
+    if (DESERT) R.variedGround(road.material as THREE.MeshStandardMaterial, [0.92, 0.86, 0.8], [1.12, 1.06, 1.0], 'trail');
     // Sharp lane lines and tiles far down the road (cheap, big win at grazing angles).
     const aniso = Math.min(this.renderer.capabilities.getMaxAnisotropy(), MOBILE ? 4 : 8);
     for (const t of [this.roadTex, this.sideTex, this.kerbTex]) t.anisotropy = aniso;
@@ -791,10 +832,10 @@ export class World {
     // Forest: lush undergrowth (on the far shore across the river too); desert: sparse dry tufts.
     const farShore = RIVER_X0 - ROAD_W / 2 + RIVER_W + 0.6;
     this.grass = FOREST
-      ? grassField(MOBILE ? 2800 : 7000, 230, { inner: [5.15, farShore], depth: 9, base: 0x3f6f3a, tip: 0x9fc77a, bloomRate: 0.03 })
+      ? grassField(MOBILE ? 8000 : 15000, 120, { inner: [0.25, 0.25], depth: [9, 2.2], base: 0x1c3010, tip: 0x86a848, bloomRate: 0.035, h: [0.32, 0.8], blades: 7 })
       : DESERT
-        ? grassField(MOBILE ? 600 : 1400, 230, { depth: 7, base: 0xa08a5a, tip: 0xead6a0, bloomRate: 0 })
-        : grassField(MOBILE ? 2800 : 7000, 230);
+        ? grassField(MOBILE ? 1300 : 2600, 130, { inner: [0.4, 0.4], depth: 11, base: 0x6b5a30, tip: 0xd8bd78, bloomRate: 0, h: [0.35, 0.75], blades: 9, clump: true })
+        : grassField(MOBILE ? 4000 : 8000, 160, { base: 0x2c4018, tip: 0x8fa850, h: [0.22, 0.5], blades: 6 });
     this.grass.mesh.renderOrder = -2;
     s.add(this.grass.mesh);
     this.bushes = FOREST
@@ -847,24 +888,7 @@ export class World {
     }
 
     // Distant skyline: domes and towers against the sunset.
-    const skylineTex = canvasTexture(2048, 256, (g) => {
-      if (!CITY) return B.paintSkyline(WORLD as 'forest' | 'desert', g);
-      g.fillStyle = 'rgba(120,70,120,0.55)';
-      let x = 0;
-      while (x < 2048) {
-        const w = rand(40, 120);
-        const h = rand(50, 170);
-        g.fillRect(x, 256 - h, w, h);
-        if (Math.random() < 0.25) {
-          g.beginPath();
-          g.arc(x + w / 2, 256 - h, w / 2.4, Math.PI, 0);
-          g.fill();
-        }
-        x += w + rand(0, 20);
-      }
-    });
-    const skyline = new THREE.Mesh(new THREE.PlaneGeometry(420, 52), new THREE.MeshBasicMaterial({ map: skylineTex, transparent: true, fog: false, depthWrite: false }));
-    skyline.position.set(0, 18, -230);
+    const skyline = R.buildHorizon();
     s.add(skyline);
 
     // Street: buildings, lamps and trees on both sides, bunting overhead; all recycled as you run.
@@ -914,6 +938,7 @@ export class World {
     }
 
     if (!clayRoadside && NATURE) {
+      adoptCacti();
       this.nature = new Scatter(NATURE, natureLayers(WORLD as Wild, ROAD_W, { x0: RIVER_X0, w: RIVER_W }), LOW_END ? 0.55 : MOBILE ? 0.8 : 1);
       prepare(this.nature.group);
       s.add(this.nature.group);
@@ -998,27 +1023,31 @@ export class World {
       for (let i = 0; i < SN; i++) sp.set([rand(-18, 18), rand(0, 12), rand(-80, 8)], i * 3);
       const sg = new THREE.BufferGeometry();
       sg.setAttribute('position', new THREE.BufferAttribute(sp, 3));
-      this.snow = new THREE.Points(sg, new THREE.PointsMaterial({ map: dot, size: 0.3, color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false }));
+      this.snow = new THREE.Points(sg, new THREE.PointsMaterial({ map: dot, size: 0.13, color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }));
+      // A flake drifting right past the lens would fill a quarter of the screen: cap its size.
+      (this.snow.material as THREE.PointsMaterial).onBeforeCompile = (sh) => {
+        sh.vertexShader = sh.vertexShader.replace('#include <fog_vertex>', 'gl_PointSize = min(gl_PointSize, 16.0);\n#include <fog_vertex>');
+      };
       this.snow.userData.noShadow = true;
       s.add(this.snow);
       this.petals.visible = false;
     }
 
-    // Puffy clouds low in the sunset.
-    const cloudTex = canvasTexture(256, 128, (g) => {
-      g.fillStyle = PAL.cloud;
-      for (const [x, y, r] of [[70, 80, 40], [120, 64, 52], [175, 80, 40], [100, 92, 34], [150, 94, 34]]) {
-        g.beginPath();
-        g.arc(x, y, r, 0, Math.PI * 2);
-        g.fill();
-      }
-    });
-    for (let i = 0; i < 6; i++) {
-      const c = new THREE.Mesh(new THREE.PlaneGeometry(60, 30), new THREE.MeshBasicMaterial({ map: cloudTex, transparent: true, fog: false, depthWrite: false, opacity: 0.85 }));
-      c.position.set(rand(-160, 160), rand(40, 80), -250);
-      s.add(c);
-      this.clouds.push(c);
+    // Life and air: animals beside the trail, birds overhead, light shafts, blowing sand.
+    const cu = { uBend: BEND, uHill: HILL };
+    this.fauna = new R.Fauna(ROAD_W / 2, LOW_END ? 0.5 : 1);
+    s.add(this.fauna.group);
+    const sky2: THREE.Object3D[] = [R.birds(DESERT ? 'soar' : 'flock', DESERT ? 7 : 26, BEND)];
+    if (FOREST) {
+      sky2.push(R.birds('butterfly', 16, BEND));
+      this.shafts = R.lightShafts(MOBILE ? 12 : 18, CURVE_GLSL, cu, -9, 7);
+      sky2.push(this.shafts);
     }
+    if (DESERT) {
+      this.shafts = R.sandDrift(CURVE_GLSL, cu, 34);
+      sky2.push(this.shafts);
+    }
+    s.add(...sky2);
 
     prepare(s);
     for (const o of [this.grass.mesh, this.bushes.mesh, this.petals, this.snow, this.flies?.points]) o?.layers.set(1);
@@ -1028,7 +1057,7 @@ export class World {
     if (this.water) {
       this.camera.layers.enable(2);
       this.water.real.camera.layers.set(2);
-      for (const o of [sky, skyline, ...this.clouds, ...verges]) o.layers.enable(2);
+      for (const o of [sky, ...skyline.children, ...verges]) o.layers.enable(2);
       this.nature?.group.children.forEach((m) => m.userData.reflect && m.layers.enable(2));
     }
     this.halo.rotation.x = -Math.PI / 2;
@@ -1039,17 +1068,19 @@ export class World {
     this.planJourney();
 
     // Post: bloom on the bright bits (coins, gates, lamps, the sun), then a warm poster-like grade.
-    this.composer = new EffectComposer(this.renderer);
+    // Multisampled HDR target on desktop. Not on phones: every post pass would resolve it again (4-5 ms a frame).
+    this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: MOBILE || LOW_END ? 0 : 4 }));
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.3, 0.45, 0.9);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.22, 0.5, 1.0);
     this.composer.addPass(this.bloom);
     this.speedPass = new ShaderPass(SpeedShader);
     this.composer.addPass(this.speedPass);
     this.rays = new ShaderPass(RaysShader);
     this.composer.addPass(this.rays);
     this.grade = new ShaderPass(GradeShader);
-    this.composer.addPass(this.grade);
+    // Tone-map first, then grade the finished picture (grading raw HDR clipped every highlight).
     this.composer.addPass(new OutputPass());
+    this.composer.addPass(this.grade);
     if (MOBILE) this.applyQuality();
   }
 
@@ -1115,7 +1146,7 @@ export class World {
         const side = Math.random() < 0.5 ? -1 : 1;
         if (!CITY) {
           // Forest deer and rabbits, ferns and lanterns; desert foxes, scorpions, cacti and crates.
-          const g = Math.random() < 0.55 ? (FOREST ? B.forestCritter(side, ROAD_W) : B.desertCritter(side, ROAD_W)) : FOREST ? B.forestProp(side, ROAD_W, false) : B.desertProp(side, ROAD_W);
+          const g = Math.random() < 0.55 && !Object.keys(R.KIT.fauna).length ? (FOREST ? B.forestCritter(side, ROAD_W) : B.desertCritter(side, ROAD_W)) : FOREST ? B.forestProp(side, ROAD_W, false) : B.desertProp(side, ROAD_W);
           return { obj: g, len: 3, side };
         }
         const kind = pick<ModelName | 'postbox'>(XMAS ? ['snowman', 'gifts', 'snowman', 'chai_cart', 'kiosk', 'bus_stop', 'dog'] : ['chai_cart', 'kiosk', 'bus_stop', 'postbox', 'planters', 'dog', 'dog']);
@@ -1453,12 +1484,13 @@ export class World {
    * then bloom, then speed blur, then shadows), and back up a notch if there's lots of headroom.
    */
   // iPhones start a notch down, Android two, budget Android at the lightest; all climb if there's headroom.
-  private quality = LOW_END ? 1 : ANDROID ? 2 : MOBILE ? 3 : 4;
+  private quality = LOCK_Q !== null ? Number(LOCK_Q) : LOW_END ? 1 : ANDROID ? 2 : MOBILE ? 3 : 4;
   private ftAvg = 16;
   private qTimer = 0;
   private climbs = 0;
   private baseRatio = Math.min(window.devicePixelRatio, MOBILE ? 1.5 : 2);
   adapt(dt: number) {
+    if (LOCK_Q !== null) return;
     this.ftAvg += (Math.min(dt * 1000, 100) - this.ftAvg) * 0.12;
     this.qTimer += dt;
     // React fast when it's clearly struggling (under ~40 fps), a bit slower for mild dips.
@@ -1487,7 +1519,10 @@ export class World {
     // Never switch shadows off outright: that recompiles every shader mid-run (a visible hitch).
     // At the lowest tier they just stop re-rendering.
     this.renderer.shadowMap.autoUpdate = q >= 2 || (q === 1 && !LOW_END);
-    this.grass.mesh.visible = q >= (MOBILE ? 3 : 2);
+    this.grass.mesh.visible = q >= 1;
+    this.grass.mesh.geometry.setDrawRange(0, Infinity);
+    (this.grass.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.floor(this.grass.count * (q >= 4 ? 1 : q === 3 ? 0.6 : q === 2 ? 0.45 : 0.28));
+    if (this.shafts) this.shafts.visible = q >= 2;
     this.bushes.mesh.visible = (CITY || !NATURE) && q >= (MOBILE ? 2 : 1);
     this.nature?.setDensity(q <= 0 ? 0.6 : q === 1 ? 0.8 : 1);
     // Lighter tiers: roadside props stop at a shorter distance, with the fog pulled in to match,
@@ -1596,13 +1631,17 @@ export class World {
   private coinGeometry?: THREE.BufferGeometry;
   private coinGeo() {
     if (this.coinGeometry) return this.coinGeometry;
-    const g = new THREE.CylinderGeometry(0.42, 0.42, 0.1, 28).toNonIndexed();
+    // Minted, not a flat disc: a raised rim, a sunk field and a domed centre catch the light as it spins.
+    const prof: [number, number][] = [[0, 0.055], [0.12, 0.05], [0.2, 0.03], [0.3, 0.028], [0.325, 0.058], [0.39, 0.062], [0.42, 0.04]];
+    const pts = [...prof.map(([x, y]) => new THREE.Vector2(x, y)).reverse(), ...prof.map(([x, y]) => new THREE.Vector2(x, -y))].reverse();
+    const g = new THREE.LatheGeometry(pts, 28).toNonIndexed();
     const n = g.getAttribute('normal');
     const col = new Float32Array(n.count * 3);
     // Rim (sideways normals) a deeper gold than the faces, like the old edge material.
     for (let i = 0; i < n.count; i++) {
-      const rim = Math.abs(n.getY(i)) < 0.5;
-      col.set(rim ? [0.86, 0.66, 0.2] : [1, 1, 1], i * 3);
+      const p = g.getAttribute('position'), rad = Math.hypot(p.getX(i), p.getZ(i));
+      const rim = Math.abs(n.getY(i)) < 0.5, field = rad > 0.17 && rad < 0.318;
+      col.set(rim ? [0.8, 0.55, 0.18] : field ? [0.72, 0.5, 0.2] : [1, 1, 1], i * 3);
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.clearGroups();
@@ -1700,6 +1739,45 @@ export class World {
   }
 
   /** Forest/desert: photo-scanned trail and ground textures (with normal maps) instead of painted ones. */
+  /** The city street: scanned tarmac under worn lane paint, tyre polish and repair patches. */
+  private paintStreet() {
+    const old = this.roadTex;
+    const S = 1024, img = R.KIT.road!.map.image as CanvasImageSource;
+    this.roadTex = canvasTexture(S, S, (g) => {
+      for (let y = 0; y < 3; y++) for (let x = 0; x < 3; x++) g.drawImage(img, (x * S) / 3, (y * S) / 3, S / 3 + 1, S / 3 + 1);
+      const ln = S / (ROAD_W / LANE_W);
+      for (let k = -1; k <= 1; k++) for (const o of [-0.22, 0.22]) {
+        const cx = S / 2 + k * ln + o * ln, gr = g.createLinearGradient(cx - 34, 0, cx + 34, 0);
+        gr.addColorStop(0, 'rgba(12,12,16,0)');
+        gr.addColorStop(0.5, 'rgba(12,12,16,0.3)');
+        gr.addColorStop(1, 'rgba(12,12,16,0)');
+        g.fillStyle = gr;
+        g.fillRect(cx - 34, 0, 68, S);
+      }
+      g.fillStyle = 'rgba(18,18,22,0.35)';
+      g.fillRect(S * 0.12, S * 0.2, 130, 210);
+      g.fillRect(S * 0.7, S * 0.64, 96, 150);
+      // Lane paint, chipped: drawn on its own layer with specks rubbed out of it.
+      const p = document.createElement('canvas');
+      p.width = p.height = S;
+      const q = p.getContext('2d')!;
+      q.fillStyle = '#eee9dc';
+      for (const x of [S / 2 - ln / 2, S / 2 + ln / 2]) for (let y = 0; y < S; y += S / 4) q.fillRect(x - 9, y + 40, 18, 140);
+      for (const x of [16, S - 30]) q.fillRect(x, 0, 14, S);
+      q.globalCompositeOperation = 'destination-out';
+      for (let i = 0; i < 9000; i++) {
+        q.globalAlpha = Math.random() * 0.8;
+        q.fillRect(Math.random() * S, Math.random() * S, 1 + Math.random() * 3, 1 + Math.random() * 4);
+      }
+      g.globalAlpha = 0.9;
+      g.drawImage(p, 0, 0);
+      g.globalAlpha = 1;
+    });
+    old.dispose();
+    this.roadTex.wrapT = THREE.RepeatWrapping;
+    this.roadTex.repeat.set(1, 30);
+  }
+
   private realGround(road: THREE.Mesh, verges: THREE.Mesh[]) {
     const g = NATURE!.ground;
     const tile = (t: THREE.Texture, w: number, len: number, m: number) => {
@@ -1728,7 +1806,7 @@ export class World {
       const sn = tile(g.soil.normal, w, 300, this.sideTile);
       sm.offset = off;
       sn.offset = off;
-      Object.assign(m, { map: sm, normalMap: sn, roughness: 1, color: new THREE.Color(DESERT ? 0xffffff : 0x9fae86) }); // forest: mossier, less autumn
+      Object.assign(m, { map: sm, normalMap: sn, roughness: 1, color: new THREE.Color(0xffffff) });
       m.needsUpdate = true;
     }
     this.sideTex = new THREE.Texture();
@@ -1763,6 +1841,11 @@ export class World {
 
   /** Water, fireflies and the sandworm: alive in the menu fly-by as well as in the run. */
   private ambient(move: number, t: number, dt: number) {
+    R.CLOCK.time.value = t % 3600;
+    R.CLOCK.travel.value += move;
+    if (this.roadNor) this.roadNor.offset.y = (this.roadTex.offset.y * 3) % 1;
+    const blocks = this.natureBlocks();
+    this.fauna.update(dt, move, (x, z) => blocks.some((b) => z > b.z0 && z < b.z1 && (b.side === 0 || Math.sign(x) === b.side) && Math.abs(x) < b.reach));
     if (this.water) {
       const u = this.water.uniforms;
       u.uTime.value = t % 1000;
@@ -1784,24 +1867,12 @@ export class World {
     const w = rand(6, 9);
     const h = rand(5, 13);
     const d = 7;
-    const color = pick(['#f4a6a6', '#9ed9cf', '#ffd98a', '#b9a3e3', '#f7c59f', '#a8d5a2', '#f2b5d4', '#8ecae6']);
-    const windows = canvasTexture(256, 256, (c) => {
-      c.fillStyle = color;
-      c.fillRect(0, 0, 256, 256);
-      c.fillStyle = 'rgba(0,0,0,0.06)';
-      for (let i = 0; i < 40; i++) c.fillRect(Math.random() * 256, Math.random() * 256, 30, 30);
-      for (let y = 16; y < 256; y += 64)
-        for (let x = 20; x < 256; x += 64) {
-          const lit = Math.random() < 0.3;
-          c.fillStyle = lit ? '#ffe6a3' : '#3e4a63';
-          c.fillRect(x, y, 26, 34);
-          c.fillStyle = 'rgba(255,255,255,0.5)';
-          c.fillRect(x - 4, y + 34, 34, 4);
-        }
-    });
-    windows.wrapS = windows.wrapT = THREE.RepeatWrapping;
-    windows.repeat.set(w / 4, h / 4);
-    const body = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, 0.45), new THREE.MeshStandardMaterial({ map: windows, roughness: 0.95 }));
+    const shell = new RoundedBoxGeometry(w, h, d, 2, 0.1);
+    const uv = shell.getAttribute('uv') as THREE.BufferAttribute;
+    const nx = Math.max(1, Math.round(w / 3)) / 3, ny = Math.max(1, Math.round(h / 3.1)) / 3;
+    const shift = Math.floor(Math.random() * 3) / 3;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * nx + shift, uv.getY(i) * ny);
+    const body = new THREE.Mesh(shell, R.facade());
     body.position.set(0, h / 2, 0);
     g.add(body);
     const face = -side * (w / 2);
@@ -1890,6 +1961,11 @@ export class World {
 
   private tree(side: number): THREE.Group {
     const g = new THREE.Group();
+    const real = R.streetTree(rand(5.5, 7.5));
+    if (real) {
+      real.position.x = side * (ROAD_W / 2 + 2.6);
+      return real;
+    }
     const blossom = Math.random() < 0.6;
     const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.28, 3, 7), this.mats.trunk);
     trunk.position.y = 1.5;
@@ -1912,7 +1988,7 @@ export class World {
     // A few real 3D lamps keep the overhead cables running along the street.
     if (r < 0.18) return this.lamp(side);
     const name = pick<ModelName>(['tree_flower', 'tree_flower', 'tree_street', 'tree_compact', 'tree_palm', 'lamp', 'signal', 'planter']);
-    const g = model(name, side < 0 ? 0.4 : -0.4) ?? new THREE.Group();
+    const g = (name === 'tree_street' || name === 'tree_compact' ? R.streetTree(rand(5.5, 7.5)) : null) ?? model(name, side < 0 ? 0.4 : -0.4) ?? new THREE.Group();
     if (!g.children.length) g.add(standee(({ tree_flower: 'treeFlower', tree_street: 'treeStreet', tree_compact: 'treeCompact', tree_palm: 'treePalm', lamp: 'lamp', signal: 'signal', planter: 'planter' } as Record<string, PropArt>)[name], side));
     g.position.set(side * (ROAD_W / 2 + (name.startsWith('tree') ? 2.6 : 1.4)), 0.25, 0);
     return g;
@@ -1922,7 +1998,7 @@ export class World {
   private parked(side: number): THREE.Group {
     const r = Math.random();
     // No vehicles on the pavement: only the odd cow (vehicles belong on the road).
-    if (r < 0.55) return new THREE.Group();
+    if (r < 0.55 || R.KIT.fauna.cow) return new THREE.Group(); // the real cows wander by themselves
     const g = this.cow();
     g.rotation.y = side < 0 ? 0.25 : -0.25;
     g.position.set(side * (ROAD_W / 2 + 3.4), 0.25, 0);
@@ -2283,7 +2359,7 @@ export class World {
     // Scroll the ground and recycle the street.
     this.roadTex.offset.y += move / this.roadTile;
     this.sideTex.offset.y += move / this.sideTile;
-    this.grass.uniforms.uScroll.value = (this.grass.uniforms.uScroll.value + move) % 230;
+    this.grass.uniforms.uScroll.value = (this.grass.uniforms.uScroll.value + move) % this.grass.uniforms.uLen.value;
     this.bushes.uniforms.uScroll.value = (this.bushes.uniforms.uScroll.value + move) % 230;
     for (const p of this.props) {
       p.position.z += move;
@@ -2346,7 +2422,6 @@ export class World {
       }
       sp.needsUpdate = true;
     }
-    for (const c of this.clouds) c.position.x = ((c.position.x + dt * 1.5 + 180) % 360) - 180;
 
     this.startLine.position.z += move;
     this.startLine.visible = this.startLine.position.z < 14;
@@ -2504,7 +2579,7 @@ export class World {
       }
       this.camera.lookAt(look);
       // Bank into the bends and lane changes; drop lower and closer during a Boost.
-      this.camera.rotation.z += BEND.value.x * 70 + (s.lane - s.laneX) * 0.03;
+      this.camera.rotation.z += BEND.value.x * 28 + THREE.MathUtils.clamp(s.lane - s.laneX, -2, 2) * 0.03;
       if (s.burstT > 0) this.camera.position.y -= 0.5;
     }
     const fov = (this.camera.aspect < 0.8 ? 74 : 60) + (s.speed - 16) * 0.5;
@@ -2551,7 +2626,7 @@ export class World {
     const move = 8 * dt;
     this.roadTex.offset.y += move / this.roadTile;
     this.sideTex.offset.y += move / this.sideTile;
-    this.grass.uniforms.uScroll.value = (this.grass.uniforms.uScroll.value + move) % 230;
+    this.grass.uniforms.uScroll.value = (this.grass.uniforms.uScroll.value + move) % this.grass.uniforms.uLen.value;
     this.bushes.uniforms.uScroll.value = (this.bushes.uniforms.uScroll.value + move) % 230;
     for (const p of [...this.props, ...this.overhead]) {
       p.position.z += move;
