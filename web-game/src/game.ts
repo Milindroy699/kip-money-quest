@@ -88,8 +88,8 @@ export const COIN_VALUE = 5;
 export const MELT_RATE = 0.045;
 /** Banked money's growth per second (compounding, exaggerated for a 60 s game). */
 export const GROWTH_RATE = 0.004;
-const JUMP_TIME = 0.62;
-const LEAP_TIME = 1.5;
+export const JUMP_TIME = 0.62;
+export const LEAP_TIME = 1.5;
 export const JUMP_HEIGHT = 1.5;
 const VIEW = 130;
 

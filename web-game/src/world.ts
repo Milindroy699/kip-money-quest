@@ -10,7 +10,8 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
-import { type Ent, jumpHeight, jumpNeed, LANE_W, SPOTS, type State, VEHICLES } from './game';
+import { KIP3D, Kip3D } from './kip3d';
+import { type Ent, JUMP_TIME, LEAP_TIME, jumpHeight, jumpNeed, LANE_W, SPOTS, type State, VEHICLES } from './game';
 import { hasModel, model, vehicle, MODEL_HEIGHT, type ModelName } from './models';
 import { buildLandmark, PAIRS, DISTRICT_LEN, DISTRICTS, districtGate, sign, standee, type LandmarkKind, type PropArt } from './landmarks';
 import { bake } from './bake';
@@ -568,6 +569,8 @@ export class World {
   private melt: SheetSprite;
   private meltLight = new THREE.PointLight(0xa970ff, 0, 14, 1.6);
   private kipShadow: THREE.Mesh;
+  private kip3d?: Kip3D;
+  private kip3dHurt = false;
   private roadTex: THREE.Texture;
   private sideTex: THREE.Texture;
   private props: THREE.Object3D[] = [];
@@ -921,6 +924,10 @@ export class World {
     s.add(this.kip.sprite);
     this.kipBackW = this.kip.sprite.scale.x;
     this.kipH = this.kip.sprite.scale.y;
+    if (KIP3D) {
+      this.kip3d = new Kip3D(1.45);
+      s.add(this.kip3d.root);
+    }
     const front = new THREE.TextureLoader().load('kip_front.webp');
     front.colorSpace = THREE.SRGBColorSpace;
     this.kipFront = new THREE.Sprite(new THREE.SpriteMaterial({ map: front, transparent: true, depthWrite: false }));
@@ -2411,6 +2418,21 @@ export class World {
     this.kip.sprite.material.color.setHex(s.hurtT > 0 && Math.floor(t * 20) % 2 ? 0xff8888 : 0xffffff);
     this.kipShadow.position.x = kx + km.x * 0.5;
     this.kipShadow.scale.set((1 - jy * 0.25) * km.sx, 1 - jy * 0.25, 1);
+    if (this.kip3d) {
+      const total = s.leap ? LEAP_TIME : JUMP_TIME;
+      const hurt = s.hurtT > 0.15;
+      this.kip3d.root.position.set(kx + km.x, jy + km.y * 0.5, km.z);
+      this.kip3d.pose(km.roll, km.sx, km.sy);
+      this.kip3d.update(dt, {
+        speed: s.speed + (s.burstT > 0 ? 12 : 0),
+        air: s.jumpT > 0 ? 1 - s.jumpT / total : -1,
+        hit: hurt && !this.kip3dHurt,
+        idle: this.intro < 1,
+        hurt,
+        flash: s.hurtT > 0 && Math.floor(t * 20) % 2 === 1,
+      });
+      this.kip3dHurt = hurt;
+    }
 
     // The Melt: closer to Kip (and bigger on screen) as the gap closes.
     const closeness = 1 - s.gap;
@@ -2516,6 +2538,10 @@ export class World {
     this.bushes.uniforms.uTime.value = t % 1000;
     // Lightest tiers draw straight to the screen: no glow, grade or blur passes (the renderer
     // still applies the ACES tone mapping itself), which saves several full-screen passes.
+    if (this.kip3d?.ready) {
+      this.kip.sprite.visible = false;
+      this.kipFront.visible = false;
+    }
     if (this.quality <= 1) this.renderer.render(this.scene, this.camera);
     else this.composer.render();
   }
@@ -2535,6 +2561,11 @@ export class World {
     this.ambient(move, t, dt);
     this.kip.tick(t * 0.6);
     this.kip.sprite.position.set(0, 0.05, 0);
+    if (this.kip3d) {
+      this.kip3d.root.position.set(0, 0, 0);
+      this.kip3d.pose(0, 1, 1);
+      this.kip3d.update(dt, { speed: 16, air: -1, hit: false, idle: false, hurt: false, flash: false });
+    }
     this.melt.tick(t);
     this.melt.sprite.position.set(Math.sin(t) * 0.8, -1.6, 4.6);
     this.meltLight.intensity = 6;
