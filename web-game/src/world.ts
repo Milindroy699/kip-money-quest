@@ -1632,14 +1632,15 @@ export class World {
     const bob = air ? 0 : Math.abs(step) * (0.05 + 0.03 * Math.min(1, sp - 1)) * ts;
     const sway = air ? 0 : Math.sin(cyc) * 0.035;
     const hipRoll = air ? 0 : Math.sin(cyc) * 0.035;
-    // Overlapping action: the body lags the lane move and overshoots before it settles.
+    // Lateral physics: a runner leans by sideways ACCELERATION (pushing off tips the body into
+    // the move; braking tips it back), plus a little by speed. The body stays on its feet, with
+    // no positional drag. Overlap shows as a small upper-body roll lag only.
     const vx = (kx - m.prevX) / Math.max(dt, 1e-4);
+    const ax = (vx - m.lag) / Math.max(dt, 1e-4);
     m.prevX = kx;
-    [m.lag, m.lagV] = spring(m.lag, m.lagV, -vx * 0.02, 90, 11);
-    // Additive lean: tip into the turn (lane velocity), into the road's curve (surface normal),
-    // and forward with speed (read from behind as a lower, longer stance).
-    const turn = -vx * 0.045 - BEND.value.x * 120;
-    [m.lean, m.leanV] = spring(m.lean, m.leanV, turn, 120, 14);
+    m.lag = vx; // previous lateral velocity
+    const turn = -vx * 0.02 - Math.max(-60, Math.min(60, ax)) * 0.0022 - BEND.value.x * 120;
+    [m.lean, m.leanV] = spring(m.lean, m.leanV, turn, 160, 25.3);
     const fwd = 0.04 * Math.min(1.5, sp - 1) + (s.burstT > 0 ? 0.04 : 0);
     // Anticipation, hang and landing recovery on the squash/stretch spring.
     if (air && !m.wasAir) {
@@ -1666,10 +1667,10 @@ export class World {
     const sy = 1 + m.sq + (air ? 0 : step * stretch * 0.5) - fwd * 0.5;
     const sx = 1 / Math.sqrt(Math.max(0.5, sy)); // keep the volume: squash widens, stretch thins
     return {
-      x: sway + m.lag,
+      x: sway,
       y: bob + Math.min(0, m.sq) * 0.35,
       z: m.knock * 0.4,
-      roll: m.lean + hipRoll + m.lag * 0.6,
+      roll: m.lean + hipRoll,
       sx: sx * (1 + fwd * 0.3),
       sy,
     };

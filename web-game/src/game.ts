@@ -99,6 +99,8 @@ export interface State {
   distance: number;
   lane: Lane;
   laneX: number;
+  /** Sideways speed (lanes/s): Kip pushes off, accelerates, then brakes into the new lane. */
+  laneV: number;
   jumpT: number;
   pocket: number;
   banked: number;
@@ -172,6 +174,7 @@ export function createGame(seed: number, walkthrough = false): State {
     distance: 0,
     lane: 0,
     laneX: 0,
+    laneV: 0,
     jumpT: 0,
     pocket: 0,
     banked: 0,
@@ -361,7 +364,14 @@ export function step(s: State, dtRaw: number) {
   s.distance += move;
   s.jumpT = Math.max(0, s.jumpT - dt);
   s.hurtT = Math.max(0, s.hurtT - dt);
-  s.laneX += Math.sign(s.lane - s.laneX) * Math.min(Math.abs(s.lane - s.laneX), 9 * dt);
+  // Critically damped lane change: a push-off, a peak sideways speed mid-way and a brake into
+  // the lane, no instant start or dead stop and no overshoot. Settles in ~0.2 s (was 0.11 s linear).
+  {
+    const w = 30, h = Math.min(dt, 1 / 30);
+    s.laneV += (w * w * (s.lane - s.laneX) - 2 * w * s.laneV) * h;
+    s.laneX += s.laneV * h;
+    if (Math.abs(s.lane - s.laneX) < 0.002 && Math.abs(s.laneV) < 0.05) { s.laneX = s.lane; s.laneV = 0; }
+  }
 
   // Inflation: idle money melts; banked money compounds.
   const melt = s.pocket * MELT_RATE * dt;
