@@ -234,7 +234,9 @@ export function jumpHeight(s: State): number {
   }
   const total = s.leap ? LEAP_TIME : JUMP_TIME;
   const p = 1 - s.jumpT / total;
-  return 4 * (s.leap ? 4.2 : JUMP_HEIGHT) * p * (1 - p);
+  // Hang time: a flatter top than a parabola (1 - |2p-1|^3), so Kip floats at the peak, then
+  // drops quicker into the landing. Same take-off and landing beats as before.
+  return (s.leap ? 4.2 : JUMP_HEIGHT) * (1 - Math.abs(2 * p - 1) ** 3);
 }
 
 const add = (s: State, kind: Kind, lane: Lane, z: number, extra: Partial<Ent> = {}) => {

@@ -920,6 +920,7 @@ export class World {
     this.kip = new SheetSprite(`kip_run_sheet.webp?v=${__BUILD__}`, 6, 3, 18, 22, 1.75, 268 / 360);
     s.add(this.kip.sprite);
     this.kipBackW = this.kip.sprite.scale.x;
+    this.kipH = this.kip.sprite.scale.y;
     const front = new THREE.TextureLoader().load('kip_front.webp');
     front.colorSpace = THREE.SRGBColorSpace;
     this.kipFront = new THREE.Sprite(new THREE.SpriteMaterial({ map: front, transparent: true, depthWrite: false }));
@@ -1598,6 +1599,81 @@ export class World {
   }
 
   private drawDist = Infinity;
+  private kipH = 1.75;
+  /** Kip's procedural motion layer (springs and gait), on top of the hand-drawn run cycle. */
+  private km = {
+    stride: 0, // run-cycle position, in frames
+    lean: 0, leanV: 0, // roll spring (lane changes, hits)
+    sq: 0, sqV: 0, // squash/stretch spring (jumps, landings, hits)
+    lag: 0, lagV: 0, // overlap: the body trails the lane move, then catches up
+    knock: 0, knockV: 0, // hit knock-back (z)
+    wasAir: false, wasHurt: false, prevX: 0, airT: 0,
+  };
+  private kipMotion(s: State, kx: number, jy: number, dt: number) {
+    const m = this.km;
+    dt = Math.min(dt, 1 / 20);
+    const spring = (x: number, v: number, target: number, k: number, c: number) => {
+      v += (k * (target - x) - c * v) * dt;
+      return [x + v * dt, v] as const;
+    };
+    const ts = s.timeScale ?? 1;
+    const air = jy > 0.001;
+    // Stride warping: the cycle runs faster AND each step reads longer as speed climbs, so the
+    // feet keep pace with the ground (no ice-skating) from a jog at 16 to a sprint at 44.
+    const sp = s.speed / 16;
+    const cadence = 22 * Math.pow(sp, 0.55);
+    if (!air) m.stride += dt * cadence * ts;
+    this.kip.set(Math.floor(m.stride));
+    const cyc = (m.stride / 18) * Math.PI * 2; // one cycle = two steps
+    const step = Math.sin(cyc * 2); // one wave per footfall
+    const stretch = 0.03 * Math.min(1.6, sp); // longer strides at speed
+    // Gait: a bounce on every footfall, a little weight shift side to side and a hip roll that
+    // alternates per step (the flat drawing's stand-in for shoulders twisting against hips).
+    const bob = air ? 0 : Math.abs(step) * (0.05 + 0.03 * Math.min(1, sp - 1)) * ts;
+    const sway = air ? 0 : Math.sin(cyc) * 0.035;
+    const hipRoll = air ? 0 : Math.sin(cyc) * 0.035;
+    // Overlapping action: the body lags the lane move and overshoots before it settles.
+    const vx = (kx - m.prevX) / Math.max(dt, 1e-4);
+    m.prevX = kx;
+    [m.lag, m.lagV] = spring(m.lag, m.lagV, -vx * 0.02, 90, 11);
+    // Additive lean: tip into the turn (lane velocity), into the road's curve (surface normal),
+    // and forward with speed (read from behind as a lower, longer stance).
+    const turn = -vx * 0.045 - BEND.value.x * 120;
+    [m.lean, m.leanV] = spring(m.lean, m.leanV, turn, 120, 14);
+    const fwd = 0.04 * Math.min(1.5, sp - 1) + (s.burstT > 0 ? 0.04 : 0);
+    // Anticipation, hang and landing recovery on the squash/stretch spring.
+    if (air && !m.wasAir) {
+      m.sq = -0.22; // crouch into the push-off...
+      m.sqV = 3.2; // ...then spring up into a stretch
+      m.airT = 0;
+    }
+    if (air) m.airT += dt;
+    if (!air && m.wasAir) {
+      m.sq = -0.26; // land: knees bend, body squashes, and recovers with a little rebound
+      m.sqV = -0.6;
+    }
+    m.wasAir = air;
+    // Active ragdoll (lite): a hit knocks Kip back and off balance; springs pull him upright.
+    const hurt = s.hurtT > 0.15;
+    if (hurt && !m.wasHurt) {
+      m.leanV += (Math.random() < 0.5 ? -1 : 1) * 9;
+      m.sqV -= 2.4;
+      m.knockV += 6;
+    }
+    m.wasHurt = hurt;
+    [m.knock, m.knockV] = spring(m.knock, m.knockV, 0, 60, 9);
+    [m.sq, m.sqV] = spring(m.sq, m.sqV, air ? 0.06 : 0, 150, 13);
+    const sy = 1 + m.sq + (air ? 0 : step * stretch * 0.5) - fwd * 0.5;
+    const sx = 1 / Math.sqrt(Math.max(0.5, sy)); // keep the volume: squash widens, stretch thins
+    return {
+      x: sway + m.lag,
+      y: bob + Math.min(0, m.sq) * 0.35,
+      z: m.knock * 0.4,
+      roll: m.lean + hipRoll + m.lag * 0.6,
+      sx: sx * (1 + fwd * 0.3),
+      sy,
+    };
+  }
   /** Props beyond the draw distance leave the camera's layer (not drawn, no shadow) until they come closer. */
   private cullFar() {
     const lim = -this.drawDist;
@@ -2225,9 +2301,11 @@ export class World {
     this.speedPass.uniforms.uAmount.value = Math.min(0.16, Math.max(0, (s.speed - 18) / 13) * 0.07 + (s.burstT > 0 ? 0.09 : 0));
     // The road turns: long gentle bends left and right.
     // Sharper S-bends that swing left and right, and rolling hills that crest and dip.
-    BEND.value.x = Math.sin(s.distance / 95) * 0.0028 + Math.sin(s.distance / 37) * 0.0009;
+    // Twisting roads ramp up with the level: gentle at first, real S-bends and crests later.
+    const twist = Math.min(1, (s.level - 1) / 3);
+    BEND.value.x = Math.sin(s.distance / 95) * (0.0028 + twist * 0.0016) + Math.sin(s.distance / 37) * (0.0009 + twist * 0.0008);
     BEND.value.y = 0.00045;
-    HILL.value.set(1.3 + Math.sin(s.distance / 300) * 0.7, s.distance, 110);
+    HILL.value.set(1.3 + twist * 1.1 + Math.sin(s.distance / 300) * 0.7, s.distance, 110);
 
     // Petals drift down and back past you.
     const pp = this.petals.geometry.attributes.position as THREE.BufferAttribute;
@@ -2321,12 +2399,13 @@ export class World {
     // Kip.
     const kx = s.laneX * LANE_W;
     const jy = jumpHeight(s);
-    this.kip.tick(t);
-    this.kip.sprite.position.set(kx, jy + 0.05 + Math.abs(Math.sin(t * 11)) * 0.06 * s.timeScale, 0);
-    this.kip.sprite.material.rotation = (s.lane - s.laneX) * -0.3 - BEND.value.x * 120;
+    const km = this.kipMotion(s, kx, jy, dt);
+    this.kip.sprite.position.set(kx + km.x, jy + 0.05 + km.y, km.z);
+    this.kip.sprite.material.rotation = km.roll;
+    this.kip.sprite.scale.set(this.kipBackW * km.sx, this.kipH * km.sy, 1);
     this.kip.sprite.material.color.setHex(s.hurtT > 0 && Math.floor(t * 20) % 2 ? 0xff8888 : 0xffffff);
-    this.kipShadow.position.x = kx;
-    this.kipShadow.scale.setScalar(1 - jy * 0.25);
+    this.kipShadow.position.x = kx + km.x * 0.5;
+    this.kipShadow.scale.set((1 - jy * 0.25) * km.sx, 1 - jy * 0.25, 1);
 
     // The Melt: closer to Kip (and bigger on screen) as the gap closes.
     const closeness = 1 - s.gap;
@@ -2385,7 +2464,6 @@ export class World {
       this.kipFront.visible = false;
       this.kip.sprite.visible = true;
       this.kip.sprite.material.opacity = 1;
-      this.kip.sprite.scale.x = this.kipBackW;
       this.melt.sprite.scale.set(2.6 * 1.595, 2.6, 1);
       this.camera.position.set(kx * 0.55 + rand(-sh, sh), 2.75 + rand(-sh, sh), 6.5);
       const look = new THREE.Vector3(kx * 0.4, 1.2, -10);

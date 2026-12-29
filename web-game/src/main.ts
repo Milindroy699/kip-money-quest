@@ -100,6 +100,7 @@ const sfx: Record<string, HTMLAudioElement> = {};
 for (const k of ['coin', 'bank', 'hit', 'melt', 'celebrate', 'wrong', 'correct']) sfx[k] = new Audio(`${k}.mp3`);
 const music = new Music();
 (window as unknown as { __music: Music }).__music = music; // for audio checks in devtools
+Object.defineProperty(window, '__game', { get: () => game }); // for motion checks in devtools
 const play = (k: string, vol = 1) => {
   if (muted) return;
   if (music.sfx(k, vol)) return;
