@@ -19,14 +19,14 @@ type Variant = { parts: Part[]; size: THREE.Vector3 };
 export type Pack = {
   models: Record<string, Variant[]>;
   imps: Record<string, { tex: THREE.Texture; aspect: number }>;
-  ground: Record<'trail' | 'soil', { map: THREE.Texture; normal: THREE.Texture }>;
+  ground: Record<'trail' | 'soil', { map: THREE.Texture; normal: THREE.Texture }> & { block?: { map: THREE.Texture; normal: THREE.Texture } };
 };
 
 const MODELS: Record<Wild, string[]> = {
-  forest: ['dead_tree_trunk', 'dead_tree_trunk_02', 'tree_stump_01', 'tree_stump_02', 'fern_02', 'rock_moss_set_01', 'rock_moss_set_02', 'root_cluster_01', 'shrub_03', 'shrub_04'],
+  forest: ['dead_tree_trunk', 'dead_tree_trunk_02', 'tree_stump_01', 'tree_stump_02', 'fern_02', 'rock_moss_set_01', 'rock_moss_set_02', 'root_cluster_01', 'shrub_03', 'shrub_04', 'calathea', 'anthurium'],
   desert: ['namaqualand_cliff_01', 'namaqualand_cliff_02', 'namaqualand_boulder_02', 'namaqualand_boulder_04', 'namaqualand_boulders_01', 'quiver_tree_01', 'quiver_tree_02', 'dead_quiver_trunk', 'wild_rooibos_bush', 'dry_branches_medium_01', 'moon_rock_02', 'moon_rock_04', 'wooden_crate_01'],
 };
-const IMPS: Record<Wild, string[]> = { forest: ['tree_a', 'tree_b', 'tree_c', 'pine_a', 'pine_b', 'fir_a', 'fir_b'], desert: [] };
+const IMPS: Record<Wild, string[]> = { forest: ['tree_a', 'tree_b', 'tree_c'], desert: [] };
 
 /** The loaded pack for this session's world (null in the city, or until it arrives). */
 export let NATURE: Pack | null = null;
@@ -111,8 +111,9 @@ export async function loadNature(world: Wild): Promise<Pack> {
         pack.imps[n] = { tex: t, aspect: img.width / img.height };
       }),
     ),
-    ...(['trail', 'soil'] as const).map(async (k) => {
-      const [map, normal] = await Promise.all([tex(`${k}_diff.webp`, true), tex(`${k}_nor.webp`, false)]);
+    ...(world === 'forest' ? (['trail', 'soil', 'block'] as const) : (['trail', 'soil'] as const)).map(async (k) => {
+      const f = world === 'forest' && k === 'trail' ? 'path' : k; // the forest runs on a mossy stone causeway
+      const [map, normal] = await Promise.all([tex(`${f}_diff.webp`, true), tex(`${f}_nor.webp`, false)]);
       pack.ground[k] = { map, normal };
     }),
   ]);
@@ -255,6 +256,13 @@ export class Scatter {
   }
 }
 
+/** Forest: the plants built in code and the overgrown ruin join the scans. */
+export function adoptJungle(plants: Record<string, Variant[]>) {
+  if (!NATURE) return;
+  Object.assign(NATURE.models, plants);
+  if (KIT.fauna.ruin) NATURE.models.ruin = [KIT.fauna.ruin];
+}
+
 /** The cacti come with the animals' pack; list them with the rest of the scans. */
 export function adoptCacti() {
   for (const k of ['saguaro', 'pear']) if (NATURE && KIT.fauna[k]) NATURE.models[k] = [KIT.fauna[k]];
@@ -269,13 +277,16 @@ export function natureLayers(world: Wild, rw: number, river: { x0: number; w: nu
     const far: Band = { side: 1, x0: shore, x1: shore + 30 };
     const bank: Band = { side: 1, x0: e + 0.7, x1: river.x0 - 0.3 };
     return [
-      { imps: ['tree_a', 'tree_b', 'tree_c'], count: 64, bands: [L(4, 14), L(10, 26), L(20, 46), far, far], h: [10, 17] },
-      { imps: ['pine_a', 'pine_b', 'fir_a', 'fir_b'], count: 70, bands: [L(2.5, 10), L(8, 24), L(18, 40), far, far], h: [6, 12] },
-      { models: ['fern_02'], count: 90, bands: [L(0.5, 7), L(0.5, 4), bank], h: [0.6, 1.1], sink: 0.05, sway: 0.09 },
-      { models: ['shrub_03', 'shrub_04'], count: 34, bands: [L(1.5, 9), far], h: [0.9, 1.8], sink: 0.05, sway: 0.06 },
+      { imps: ['tree_a', 'tree_b', 'tree_c'], count: 120, bands: [L(5, 12), L(9, 22), L(16, 44), far, far], h: [11, 20] },
+      { models: ['palm'], count: 34, bands: [L(4.5, 9), L(7, 20), far], h: [8, 14], sway: 0.02 },
+      { models: ['banana'], count: 54, bands: [L(1.6, 4), L(2.5, 9), far], h: [1.8, 3.8], sway: 0.05 },
+      { models: ['anthurium', 'calathea'], count: 56, bands: [L(0.5, 3), L(1, 6), bank], h: [0.7, 1.5], sway: 0.05 },
+      { models: ['ruin'], count: 4, bands: [L(17, 32)], h: [10, 16], sink: 0.03 },
+      { models: ['fern_02'], count: 46, bands: [L(0.5, 7), L(0.5, 4), bank], h: [0.6, 1.1], sink: 0.05, sway: 0.09 },
+      { models: ['shrub_03', 'shrub_04'], count: 22, bands: [L(1.5, 9), far], h: [0.9, 1.8], sink: 0.05, sway: 0.06 },
       { models: ['rock_moss_set_01', 'rock_moss_set_02'], count: 46, bands: [L(0.6, 10), bank, far], h: [0.35, 1.3], shadow: true, sink: 0.12 },
-      { models: ['dead_tree_trunk', 'dead_tree_trunk_02'], count: 12, bands: [L(1.5, 12)], h: [5, 9], byLength: true, shadow: true, sink: 0.01 },
-      { models: ['tree_stump_01', 'tree_stump_02'], count: 12, bands: [L(1.2, 10)], h: [0.6, 1.1], shadow: true, sink: 0.08 },
+      { models: ['dead_tree_trunk', 'dead_tree_trunk_02'], count: 6, bands: [L(1.5, 12)], h: [5, 9], byLength: true, shadow: true, sink: 0.01 },
+      { models: ['tree_stump_01', 'tree_stump_02'], count: 5, bands: [L(1.2, 10)], h: [0.6, 1.1], shadow: true, sink: 0.08 },
       { models: ['root_cluster_01'], count: 8, bands: [L(2, 12)], h: [0.8, 1.5], sink: 0.15 },
     ];
   }

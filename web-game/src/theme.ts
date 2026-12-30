@@ -72,8 +72,8 @@ export const PALETTES: Record<WorldName, Palette> = {
   // Late afternoon in an old forest: gold light through a green-blue haze, cool mossy shadows.
   forest: {
     skyTop: '#2f6f86', skyMid: '#9fd1b8', skyLow: '#ffe1a0', fog: 0x9cc7a9, fogNear: 42, fogFar: 190,
-    hemiSky: 0xe9f7dc, hemiGround: 0x3e5a3a, hemi: 1.45, sun: 0xffd08a, sunI: 2.9, fill: 0xd6f0d0, ground: 0x5f8f4a,
-    deep: [0.33, 0.5, 0.46], warm: [1.04, 1.01, 0.93], cool: [0.95, 1.0, 0.99], haze: 0, exposure: 1.4, cloud: 'rgba(240,250,235,0.9)',
+    hemiSky: 0xe9f7dc, hemiGround: 0x3e5a3a, hemi: 1.45, sun: 0xf6eeb4, sunI: 2.9, fill: 0xbcf2c0, ground: 0x5f8f4a,
+    deep: [0.33, 0.5, 0.46], warm: [0.98, 1.04, 0.93], cool: [0.89, 1.03, 0.99], haze: 0, exposure: 1.4, cloud: 'rgba(240,250,235,0.9)',
   },
   // A vast sand sea at golden hour: deep blue zenith, a pale hot horizon, long warm shadows.
   desert: {
@@ -89,8 +89,8 @@ export const PAL = PALETTES[WORLD];
 export const WORLD_DISTRICTS: Record<WorldName, { name: string; emoji: string; color: string }[] | null> = {
   city: null, // the city keeps its own districts (landmarks.ts)
   forest: [
-    { name: 'SEEDLING TRAIL', emoji: '🌱', color: '#a7f3d0' },
-    { name: 'TALLWOOD GROVE', emoji: '🌲', color: '#f6c94c' },
+    { name: 'JUNGLE GATE', emoji: '🌱', color: '#a7f3d0' },
+    { name: 'LOST TEMPLE', emoji: '🐢', color: '#f6c94c' },
     { name: 'CANOPY HEIGHTS', emoji: '🍃', color: '#9fe0ff' },
   ],
   desert: [

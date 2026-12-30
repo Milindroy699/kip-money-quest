@@ -104,7 +104,7 @@ function trunkGeo(r: number, h: number) {
 }
 
 /** A painted plank or cloth sign (canvas), facing the runner. */
-function plank(text: string, bg: string, fg: string, w: number, h: number, sub = '') {
+export function plank(text: string, bg: string, fg: string, w: number, h: number, sub = '') {
   const pw = 1024, ph = Math.round((1024 * h) / w);
   const c = document.createElement('canvas');
   c.width = pw;
@@ -1450,7 +1450,7 @@ export function wildLandmark(world: 'forest' | 'desert', kind: WildKind, side: n
     case 'bank':
       if (F) {
         put(new THREE.Mesh(trunkGeo(2.6, 5.4), clay(0x6b4a32, 0.95)), 0, 2.7, 0);
-        put(lump(3.4, roof, 2, 0.55), 0, 6.0, 0);
+        put(leaves(3.2, roof, 2, 0.75) as THREE.Mesh, 0, 6.4, 0);
         put(rbox(1.3, 2.2, 0.3, trim, 0.1), 0, 1.1, 2.45);
         put(new THREE.Mesh(new THREE.CircleGeometry(0.55, 20), glowWin), 0, 3.6, 2.42);
       } else hut(6, 4.4, 5);

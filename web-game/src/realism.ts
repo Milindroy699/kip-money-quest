@@ -17,7 +17,7 @@ type V3 = [number, number, number];
 interface Air { elev: number; tint: V3; low: V3; sun: V3; away: V3; mist: number; ground: V3; leafSun: V3; leafShade: V3; envI: number; glare: number; sat: number }
 const AIR: Record<WorldName, Air> = {
   city: { elev: 0.07, tint: [0.84, 0.86, 1.06], low: [1.05, 0.8, 0.68], sun: [0.82, 0.42, 0.24], away: [0.31, 0.27, 0.33], mist: 0.06, ground: [0.2, 0.17, 0.17], leafSun: [1.7, 1.25, 0.85], leafShade: [0.42, 0.42, 0.52], envI: 1.2, glare: 0.95, sat: 1.3 },
-  forest: { elev: 0.15, tint: [0.78, 1.0, 1.12], low: [1.08, 1.0, 0.84], sun: [0.74, 0.6, 0.36], away: [0.14, 0.25, 0.23], mist: 0.26, ground: [0.09, 0.13, 0.06], leafSun: [2.0, 1.75, 0.95], leafShade: [0.4, 0.5, 0.42], envI: 1.2, glare: 0.9, sat: 1.12 },
+  forest: { elev: 0.15, tint: [0.66, 1.0, 1.2], low: [0.76, 1.04, 0.84], sun: [0.42, 0.62, 0.32], away: [0.07, 0.26, 0.17], mist: 0.3, ground: [0.06, 0.15, 0.04], leafSun: [1.45, 2.05, 0.72], leafShade: [0.26, 0.52, 0.26], envI: 1.2, glare: 0.9, sat: 1.12 },
   desert: { elev: 0.17, tint: [0.85, 0.98, 1.2], low: [1.3, 0.98, 0.68], sun: [0.82, 0.52, 0.27], away: [0.3, 0.33, 0.4], mist: 0.08, ground: [0.42, 0.29, 0.18], leafSun: [1.8, 1.4, 0.95], leafShade: [0.5, 0.45, 0.45], envI: 1.15, glare: 1.0, sat: 1.6 },
 };
 export const A = AIR[WORLD];
@@ -70,7 +70,7 @@ export const SKY = { value: null as THREE.Texture | null };
 export interface Kit { trees?: THREE.Texture[]; road?: Tex2; pave?: Tex2; wall?: THREE.Texture; fauna: Record<string, { parts: { geo: THREE.BufferGeometry; mat: THREE.Material }[]; size: THREE.Vector3 }> }
 interface Tex2 { map: THREE.Texture; normal: THREE.Texture }
 export const KIT: Kit = { fauna: {} };
-const FAUNA: Record<WorldName, string[]> = { city: ['cow'], forest: ['deer', 'roe', 'fox', 'rabbit', 'peacock'], desert: ['camel', 'fennec', 'saguaro', 'pear'] };
+const FAUNA: Record<WorldName, string[]> = { city: ['cow'], forest: ['deer', 'roe', 'fox', 'rabbit', 'peacock', 'ruin'], desert: ['camel', 'fennec', 'saguaro', 'pear'] };
 
 export async function loadRealism() {
   const v = `?v=${__BUILD__}`;
@@ -243,6 +243,21 @@ export function variedGround(m: THREE.MeshStandardMaterial, tintA: V3, tintB: V3
       { float n = rFbm(vGround * 0.13); float n2 = rNoise(vGround * 0.7);
         diffuseColor.rgb *= mix(${v3(tintA)}, ${v3(tintB)}, smoothstep(0.32, 0.66, n + (n2 - 0.5) * 0.25));
         ${dunes ? 'float rp = sin((vGround.y * 1.0 + vGround.x * 0.35 + rNoise(vGround * 0.35) * 3.2) * 7.0); diffuseColor.rgb *= 1.0 + rp * 0.07 * exp(-length(vViewPosition) * 0.03);' : ''} }`);
+  });
+}
+
+/** The temple causeway: old stone slabs, moss creeping in from both edges, worn clean where feet fall. */
+export function causeway(m: THREE.MeshStandardMaterial, half: number) {
+  patch(m, 'causeway', (sh) => {
+    WPOS(sh);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      float mossK; { float n = rFbm(vGround * vec2(0.55, 0.3)), f = rNoise(vGround * 7.0);
+        float edge = smoothstep(${(half * 0.35).toFixed(2)}, ${half.toFixed(2)}, abs(vGround.x));
+        float lum = dot(diffuseColor.rgb, vec3(0.33));
+        // Joints are dark in the scan: moss fills those first.
+        mossK = smoothstep(0.5, 0.78, n * 0.75 + edge * 0.36 + (0.12 - min(lum, 0.24)) * 1.1 + f * 0.1);
+        diffuseColor.rgb *= mix(vec3(0.72, 0.8, 0.66), vec3(1.12, 1.12, 0.98), smoothstep(0.35, 0.65, rFbm(vGround * 0.17 + 5.0)));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.055, 0.135, 0.028) * (0.55 + f), mossK * 0.8); }`);
   });
 }
 
@@ -587,7 +602,7 @@ export function lightShafts(n: number, curveGlsl: string, uni: Record<string, { 
       void main(){ float x = abs(vQ.x - 0.5) * 2.0; float a = pow(max(1.0 - x, 0.0), 1.6) * smoothstep(0.0, 0.16, vQ.y) * (1.0 - smoothstep(0.55, 1.0, vQ.y));
         a *= 0.55 + 0.6 * rNoise(vec2(vQ.x * 9.0 + vS, vQ.y * 1.2 - uTime * 0.05)) ;
         a += pow(max(rNoise(vec2(vQ.x * 40.0 + vS, vQ.y * 70.0 + uTime * 0.25)), 0.0), 14.0) * a * 4.0;
-        gl_FragColor = vec4(vec3(1.0, 0.86, 0.52) * a * vF * 0.3, 1.0); }`,
+        gl_FragColor = vec4(vec3(0.86, 0.95, 0.5) * a * vF * 0.26, 1.0); }`,
   });
   const m = new THREE.Mesh(g, mat);
   m.frustumCulled = false;

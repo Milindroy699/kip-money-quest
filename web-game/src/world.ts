@@ -19,8 +19,9 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import * as B from './biomes';
-import { adoptCacti, NATURE, natureCrossing, natureLayers, natureObstacle, naturePost, Scatter, type Block, type Wild } from './nature';
+import { adoptCacti, adoptJungle, NATURE, natureCrossing, natureLayers, natureObstacle, naturePost, Scatter, type Block, type Wild } from './nature';
 import * as R from './realism';
+import * as T from './temple';
 import { PAL, WORLD, WORLD_DISTRICTS } from './theme';
 
 const FOG = PAL.fog;
@@ -808,22 +809,41 @@ export class World {
     });
     this.kerbTex.wrapT = THREE.RepeatWrapping;
     this.kerbTex.repeat.set(1, 120);
+    // The box's side faces run their texture the wrong way round: turn it to follow the road.
+    const kerbGeo = new THREE.BoxGeometry(0.35, 0.32, 300, 1, 1, 150);
+    const ku = kerbGeo.attributes.uv as THREE.BufferAttribute, kn = kerbGeo.attributes.normal;
+    for (let i = 0; i < ku.count; i++) {
+      const nx = kn.getX(i), u = ku.getX(i);
+      if (Math.abs(nx) > 0.5) ku.setXY(i, ku.getY(i), nx > 0 ? u : 1 - u);
+    }
     for (const side of [-1, 1]) {
-      const kerb = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.32, 300, 1, 1, 150), new THREE.MeshStandardMaterial({ map: this.kerbTex, roughness: 0.7 }));
+      const kerb = new THREE.Mesh(kerbGeo, new THREE.MeshStandardMaterial({ map: this.kerbTex, roughness: 0.7 }));
       kerb.position.set(side * (ROAD_W / 2 + 0.1), 0.16, -130);
       kerb.receiveShadow = true;
       kerb.renderOrder = -2;
-      kerb.visible = CITY || !NATURE; // a realistic trail has no painted kerb
+      kerb.visible = CITY || FOREST || !NATURE; // a realistic trail has no painted kerb
+      if (FOREST && NATURE) {
+        // The causeway's low edge of mossy blocks.
+        const b = NATURE.ground.block!;
+        const bm = kerb.material as THREE.MeshStandardMaterial;
+        const map = b.map.clone(), nor = b.normal.clone();
+        for (const x of [map, nor]) {
+          x.repeat.set(0.25, 120);
+          x.offset = this.kerbTex.offset;
+        }
+        Object.assign(bm, { map, normalMap: nor, roughness: 0.95, color: new THREE.Color(0xc4d2ac) });
+        kerb.scale.set(1.5, 1.35, 1);
+      }
       s.add(kerb);
     }
     if (!CITY && NATURE) this.realGround(road, verges);
     verges.forEach((v, i) => {
       const m = v.material as THREE.MeshStandardMaterial;
-      if (FOREST) R.variedGround(m, [0.5, 0.62, 0.36], [0.72, 0.98, 0.42], 'moss');
+      if (FOREST) R.variedGround(m, i % 2 ? [0.2, 0.5, 0.15] : [0.34, 0.6, 0.22], i % 2 ? [0.32, 0.86, 0.22] : [0.5, 1.0, 0.3], 'moss');
       if (CITY && i % 2 === 1) R.variedGround(m, [0.5, 0.46, 0.34], [0.62, 0.72, 0.4], 'lot');
       if (DESERT) R.variedGround(m, [1.0, 0.9, 0.78], [1.14, 1.04, 0.92], 'dune', i % 2 === 1);
     });
-    if (FOREST) R.variedGround(road.material as THREE.MeshStandardMaterial, [0.62, 0.62, 0.55], [0.95, 0.92, 0.84], 'trail');
+    if (FOREST) R.causeway(road.material as THREE.MeshStandardMaterial, ROAD_W / 2);
     if (DESERT) R.variedGround(road.material as THREE.MeshStandardMaterial, [0.92, 0.86, 0.8], [1.12, 1.06, 1.0], 'trail');
     // Sharp lane lines and tiles far down the road (cheap, big win at grazing angles).
     const aniso = Math.min(this.renderer.capabilities.getMaxAnisotropy(), MOBILE ? 4 : 8);
@@ -832,7 +852,7 @@ export class World {
     // Forest: lush undergrowth (on the far shore across the river too); desert: sparse dry tufts.
     const farShore = RIVER_X0 - ROAD_W / 2 + RIVER_W + 0.6;
     this.grass = FOREST
-      ? grassField(MOBILE ? 8000 : 15000, 120, { inner: [0.25, 0.25], depth: [9, 2.2], base: 0x1c3010, tip: 0x86a848, bloomRate: 0.035, h: [0.32, 0.8], blades: 7 })
+      ? grassField(MOBILE ? 8000 : 15000, 120, { inner: [0.25, 0.25], depth: [9, 2.2], base: 0x12330c, tip: 0x7fbf3a, bloomRate: 0.035, h: [0.32, 0.8], blades: 7 })
       : DESERT
         ? grassField(MOBILE ? 1300 : 2600, 130, { inner: [0.4, 0.4], depth: 11, base: 0x6b5a30, tip: 0xd8bd78, bloomRate: 0, h: [0.35, 0.75], blades: 9, clump: true })
         : grassField(MOBILE ? 4000 : 8000, 160, { base: 0x2c4018, tip: 0x8fa850, h: [0.22, 0.5], blades: 6 });
@@ -939,6 +959,25 @@ export class World {
 
     if (!clayRoadside && NATURE) {
       adoptCacti();
+      if (FOREST) {
+        adoptJungle(T.junglePlants());
+        // Ruins of the lost temple stand all along the causeway.
+        for (let i = 0; i < SIDE_COUNT; i++) for (const side of [-1, 1]) {
+          if (side > 0 && i % 2) continue;
+          const p = T.templeProp(side, ROAD_W, side > 0 ? i / 2 : i);
+          p.position.z = -i * SEG - (side > 0 ? 6 : rand(0, 3));
+          this.props.push(p);
+          s.add(p);
+        }
+        // Boughs with vines close the canopy over the trail now and then.
+        for (let i = 3; i < SIDE_COUNT; i += 6) {
+          const o = B.bough(ROAD_W);
+          o.position.z = -i * SEG;
+          o.position.y = 1.2;
+          this.overhead.push(o);
+          s.add(o);
+        }
+      }
       this.nature = new Scatter(NATURE, natureLayers(WORLD as Wild, ROAD_W, { x0: RIVER_X0, w: RIVER_W }), LOW_END ? 0.55 : MOBILE ? 0.8 : 1);
       prepare(this.nature.group);
       s.add(this.nature.group);
@@ -991,7 +1030,7 @@ export class World {
         g.fillRect(0, 14, 32, 4);
         return;
       }
-      g.fillStyle = FOREST ? '#d98a2b' : '#ffb3cf'; // falling leaves in the forest
+      g.fillStyle = FOREST ? '#8fc04a' : '#ffb3cf'; // falling leaves in the forest
       g.beginPath();
       g.ellipse(16, 16, 12, 7, 0.6, 0, Math.PI * 2);
       g.fill();
@@ -1104,7 +1143,7 @@ export class World {
     const dist = DISTRICTS[di];
     const start = li * DISTRICT_LEN;
     const at = (d: number, make: (typeof this.plan)[number]['make'], side?: number) => this.plan.push({ at: d, make, side });
-    at(start + (li === 0 ? 30 : 22), () => ({ obj: CITY ? districtGate(di, ROAD_W, li + 1) : B.worldGate(WORLD as 'forest' | 'desert', ROAD_W, WORLD_DISTRICTS[WORLD]![di], li + 1, NATURE ? () => naturePost(WORLD as Wild, 8.4) : undefined), len: 2, side: 0 }));
+    at(start + (li === 0 ? 30 : 22), () => ({ obj: CITY ? districtGate(di, ROAD_W, li + 1) : B.worldGate(WORLD as 'forest' | 'desert', ROAD_W, WORLD_DISTRICTS[WORLD]![di], li + 1, NATURE ? () => (FOREST ? T.templePost(8.2) : naturePost(WORLD as Wild, 8.4)) : undefined), len: 2, side: 0 }));
     // Landmarks; a pair's second place stands right after the first, same side, linked by a trail.
     const lx = (k: LandmarkKind, side: number) => side * (ROAD_W / 2 + 4.2 + (k === 'crypto' || k === 'lottery' || k === 'atm' ? -1.8 : 5));
     // The wild worlds keep only the linked pairs (bank → index fund, casino → crypto, sale → loans),
@@ -1194,13 +1233,13 @@ export class World {
     else if (fly > 0 && !CITY) at(fly, () => natureCrossing(WORLD as Wild, ROAD_W) ?? (FOREST ? B.ropeBridge(ROAD_W) : B.ribArch(ROAD_W)), 3);
     const rope = spot(start + (di === 1 ? 80 : 150));
     if (rope > 0 && CITY && hasModel('ropeway')) at(rope, () => this.ropeway(), 3);
-    else if (rope > 0 && !CITY) at(rope, () => natureCrossing(WORLD as Wild, ROAD_W) ?? (FOREST ? B.logArch(ROAD_W) : B.rockArch(ROAD_W)), 3);
+    else if (rope > 0 && !CITY) at(rope, () => (FOREST && NATURE ? T.templeArch(ROAD_W) : null) ?? natureCrossing(WORLD as Wild, ROAD_W) ?? (FOREST ? B.logArch(ROAD_W) : B.rockArch(ROAD_W)), 3);
     // Test aid: ?tunnel=1 puts the subway at the start of level 1.
     const tunnelHere = di === 1 || (li === 0 && TEST_TUNNEL);
     const t0 = li === 0 && TEST_TUNNEL ? start + 60 : start + 140;
     if (tunnelHere) for (let d = t0, k = 0; d < t0 + 120; d += 8, k++) {
       const end = k === 0 ? 'in' : d + 8 >= t0 + 120 ? 'out' : null;
-      at(d, () => ({ obj: CITY ? this.tunnelBay(end) : FOREST ? B.hollowLogBay(end, ROAD_W) : B.caveBay(end, ROAD_W), len: 8, side: 2 }));
+      at(d, () => ({ obj: CITY ? this.tunnelBay(end) : FOREST ? this.passage(end) : B.caveBay(end, ROAD_W), len: 8, side: 2 }));
     }
     this.plan.sort((a, b) => a.at - b.at);
   }
@@ -1582,7 +1621,7 @@ export class World {
     if (!CITY) {
       // Every themed lane-thing, crossing and tunnel bay, so none compiles mid-run.
       for (let v = 0; v < VEHICLES.length; v++) add(this.make('scooter', v));
-      add(FOREST ? B.hollowLogBay('in', ROAD_W) : B.caveBay('in', ROAD_W));
+      add(FOREST ? this.passage('in') : B.caveBay('in', ROAD_W));
       add((natureCrossing(WORLD as Wild, ROAD_W) ?? (FOREST ? B.ropeBridge(ROAD_W) : B.ribArch(ROAD_W))).obj);
       add((FOREST ? B.logArch(ROAD_W) : B.rockArch(ROAD_W)).obj);
       add(FOREST ? B.forestCritter(1, ROAD_W) : B.desertCritter(1, ROAD_W));
@@ -1786,7 +1825,7 @@ export class World {
       return c;
     };
     // Trail: ~3.5 m tiles, the normal map sharing the colour map's offset so both scroll together.
-    this.roadTile = 3.5;
+    this.roadTile = FOREST ? 4.7 : 3.5;
     const map = tile(g.trail.map, ROAD_W, 300, this.roadTile);
     const nor = tile(g.trail.normal, ROAD_W, 300, this.roadTile);
     nor.offset = map.offset;
@@ -1830,6 +1869,11 @@ export class World {
     if (FOREST) return B.giantTree(side, ROAD_W, side > 0); // right side: across the river
     if (DESERT) return B.desertScene(side, ROAD_W);
     return this.building(side);
+  }
+
+  /** The forest's covered stretch: the lost temple's passage (a hollow log if the scans never came). */
+  private passage(end: 'in' | 'out' | null): THREE.Group {
+    return NATURE ? T.templeBay(end, ROAD_W, (t) => B.plank(t, '#3d4a2c', '#ffd873', 6, 1.2)) : B.hollowLogBay(end, ROAD_W);
   }
 
   /** Small things along the edge of the run. */
@@ -2359,6 +2403,7 @@ export class World {
     // Scroll the ground and recycle the street.
     this.roadTex.offset.y += move / this.roadTile;
     this.sideTex.offset.y += move / this.sideTile;
+    this.kerbTex.offset.y += move / 2.5;
     this.grass.uniforms.uScroll.value = (this.grass.uniforms.uScroll.value + move) % this.grass.uniforms.uLen.value;
     this.bushes.uniforms.uScroll.value = (this.bushes.uniforms.uScroll.value + move) % 230;
     for (const p of this.props) {
@@ -2626,6 +2671,7 @@ export class World {
     const move = 8 * dt;
     this.roadTex.offset.y += move / this.roadTile;
     this.sideTex.offset.y += move / this.sideTile;
+    this.kerbTex.offset.y += move / 2.5;
     this.grass.uniforms.uScroll.value = (this.grass.uniforms.uScroll.value + move) % this.grass.uniforms.uLen.value;
     this.bushes.uniforms.uScroll.value = (this.bushes.uniforms.uScroll.value + move) % 230;
     for (const p of [...this.props, ...this.overhead]) {
