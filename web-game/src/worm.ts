@@ -5,6 +5,8 @@
  * shedding sand the whole way. Purely scenery.
  */
 import * as THREE from 'three';
+import { duneH } from './dunes';
+import { CLOCK } from './realism';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { NOISE, patch } from './realism';
 
@@ -236,6 +238,8 @@ class Sand {
 }
 
 // ---- The animal ---------------------------------------------------------------------------------
+const ground = (p: THREE.Vector3) => duneH(p.x, p.z - CLOCK.travel.value);
+
 export class Burrower {
   group = new THREE.Group();
   /** Portrait phones see a narrow slice of the side: keep the arch inside it. */
@@ -346,6 +350,9 @@ export class Burrower {
     const s = Math.random() < 0.5 ? -1 : 1, z = -rand(138, 150), half = this.narrow ? rand(22, 24) : rand(28, 34);
     this.a.set(-s * half, -12, z);
     this.b.set(s * half, -12, z - rand(8, 18));
+    // It comes up through the dunes, wherever their surface is.
+    this.a.y += ground(this.a) * 0.8;
+    this.b.y += ground(this.b) * 0.8;
     this.h = this.narrow ? rand(38, 41) : rand(35, 38);
     this.side.subVectors(this.b, this.a).setY(0).normalize().cross(THREE.Object3D.DEFAULT_UP).normalize();
     this.dur = rand(3.7, 4.1);
@@ -357,7 +364,8 @@ export class Burrower {
   /** Where the arc crosses the sand on the way out (0) and back in (1). */
   private hole(i: number, out: THREE.Vector3) {
     const u = Math.asin(12 / this.h) / Math.PI;
-    return out.lerpVectors(this.a, this.b, i ? 1 - u : u).setY(0);
+    out.lerpVectors(this.a, this.b, i ? 1 - u : u);
+    return out.setY(ground(out));
   }
 
   /** Sand blown out of the ground: a slow billow, flung clods and a low rolling skirt. */
@@ -365,15 +373,15 @@ export class Burrower {
     const S = this.sand;
     for (let i = 0; i < 26 * power; i++) {
       const a = rand(0, TAU), r = rand(3, 8);
-      S.add(p.x + Math.cos(a) * r, rand(0, 3), p.z + Math.sin(a) * r, Math.cos(a) * rand(2, 9), rand(8, 26) * power, Math.sin(a) * rand(2, 7), rand(5, 9), rand(10, 18), rand(2.4, 4.4), 0.62, 5, 0.9);
+      S.add(p.x + Math.cos(a) * r, p.y + rand(0, 3), p.z + Math.sin(a) * r, Math.cos(a) * rand(2, 9), rand(8, 26) * power, Math.sin(a) * rand(2, 7), rand(5, 9), rand(10, 18), rand(2.4, 4.4), 0.62, 5, 0.9);
     }
     for (let i = 0; i < 34 * power; i++) {
       const a = rand(0, TAU);
-      S.add(p.x + Math.cos(a) * 6, 1, p.z + Math.sin(a) * 6, Math.cos(a) * rand(6, 17), rand(14, 34) * power, Math.sin(a) * rand(4, 12), rand(0.8, 2), 0.8, rand(1.6, 2.8), 0.95, 20, 0.1);
+      S.add(p.x + Math.cos(a) * 6, p.y + 1, p.z + Math.sin(a) * 6, Math.cos(a) * rand(6, 17), rand(14, 34) * power, Math.sin(a) * rand(4, 12), rand(0.8, 2), 0.8, rand(1.6, 2.8), 0.95, 20, 0.1);
     }
     for (let i = 0; i < 16 * power; i++) {
       const a = (i / 16) * TAU;
-      S.add(p.x + Math.cos(a) * 9, 1.5, p.z + Math.sin(a) * 9, Math.cos(a) * rand(12, 20), 1, Math.sin(a) * rand(8, 14), 7, 15, rand(3, 5), 0.42, 0, 1.1);
+      S.add(p.x + Math.cos(a) * 9, p.y + 1.5, p.z + Math.sin(a) * 9, Math.cos(a) * rand(12, 20), 1, Math.sin(a) * rand(8, 14), 7, 15, rand(3, 5), 0.42, 0, 1.1);
     }
   }
 
@@ -433,10 +441,11 @@ export class Burrower {
       this.hole(0, v);
       const from = Math.sign(this.a.x) * 34 * (1 - k);
       this.bulge.position.set(v.x + from, 0, v.z - 26 * (1 - k));
+      this.bulge.position.y = ground(this.bulge.position);
       this.bulge.scale.set(8 + k * 3, 2.2 + k * 3.2, 8 + k * 2);
       for (this.due += dt * 26; this.due > 1; this.due--) {
         const q = this.bulge.position;
-        S.add(q.x + rand(-6, 6), rand(1, 4), q.z + rand(-3, 6), rand(-4, 4), rand(4, 10), rand(-2, 4), rand(2, 4), 7, rand(1, 2), 0.5, 7, 0.6);
+        S.add(q.x + rand(-6, 6), q.y + rand(1, 4), q.z + rand(-3, 6), rand(-4, 4), rand(4, 10), rand(-2, 4), rand(2, 4), 7, rand(1, 2), 0.5, 7, 0.6);
       }
       return;
     }
@@ -487,7 +496,7 @@ export class Burrower {
       } else if (u < 0.95 || u > 0.86) {
         this.hole(u > 0.86 && Math.random() < 0.6 ? 1 : 0, v);
         const a = rand(0, TAU);
-        S.add(v.x + Math.cos(a) * 7, 2, v.z + Math.sin(a) * 7, Math.cos(a) * 5, rand(3, 9), Math.sin(a) * 4, 4, 10, rand(1.8, 3), 0.42, 3, 0.7);
+        S.add(v.x + Math.cos(a) * 7, v.y + 2, v.z + Math.sin(a) * 7, Math.cos(a) * 5, rand(3, 9), Math.sin(a) * 4, 4, 10, rand(1.8, 3), 0.42, 3, 0.7);
       }
     }
   }

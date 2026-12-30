@@ -17,12 +17,12 @@ type V3 = [number, number, number];
 interface Air { elev: number; tint: V3; low: V3; sun: V3; away: V3; mist: number; ground: V3; leafSun: V3; leafShade: V3; envI: number; glare: number; sat: number }
 const AIR: Record<WorldName, Air> = {
   city: { elev: 0.07, tint: [0.84, 0.86, 1.06], low: [1.05, 0.8, 0.68], sun: [0.82, 0.42, 0.24], away: [0.31, 0.27, 0.33], mist: 0.06, ground: [0.2, 0.17, 0.17], leafSun: [1.7, 1.25, 0.85], leafShade: [0.42, 0.42, 0.52], envI: 1.2, glare: 0.95, sat: 1.3 },
-  forest: { elev: 0.15, tint: [0.66, 1.0, 1.2], low: [0.76, 1.04, 0.84], sun: [0.42, 0.62, 0.32], away: [0.07, 0.26, 0.17], mist: 0.3, ground: [0.06, 0.15, 0.04], leafSun: [1.45, 2.05, 0.72], leafShade: [0.26, 0.52, 0.26], envI: 1.2, glare: 0.9, sat: 1.12 },
-  desert: { elev: 0.17, tint: [0.85, 0.98, 1.2], low: [1.3, 0.98, 0.68], sun: [0.82, 0.52, 0.27], away: [0.3, 0.33, 0.4], mist: 0.08, ground: [0.42, 0.29, 0.18], leafSun: [1.8, 1.4, 0.95], leafShade: [0.5, 0.45, 0.45], envI: 1.15, glare: 1.0, sat: 1.6 },
+  forest: { elev: 0.15, tint: [1.0, 1.28, 1.38], low: [1.0, 1.14, 0.8], sun: [0.34, 0.52, 0.15], away: [0.03, 0.13, 0.07], mist: 0.22, ground: [0.06, 0.15, 0.04], leafSun: [0.95, 1.9, 0.5], leafShade: [0.14, 0.4, 0.14], envI: 1.2, glare: 0.9, sat: 1.12 },
+  desert: { elev: 0.36, tint: [0.82, 0.98, 1.16], low: [1.16, 1.0, 0.82], sun: [0.84, 0.63, 0.40], away: [0.42, 0.46, 0.52], mist: 0.08, ground: [0.42, 0.29, 0.18], leafSun: [1.8, 1.4, 0.95], leafShade: [0.5, 0.45, 0.45], envI: 1.0, glare: 0.95, sat: 1.35 },
 };
 export const A = AIR[WORLD];
-/** Where the photographed sun sits: low, ahead and a little left. */
-export const SUN = new THREE.Vector3(-0.32, A.elev, -1).normalize();
+/** Where the photographed sun sits: low and ahead; well to the left in the desert, so every dune has a dark side. */
+export const SUN = (WORLD === 'desert' ? new THREE.Vector3(-0.8, A.elev, -0.76) : new THREE.Vector3(-0.32, A.elev, -1)).normalize();
 const v3 = (a: V3 | THREE.Vector3) => (Array.isArray(a) ? `vec3(${a.map((x) => x.toFixed(4)).join(',')})` : `vec3(${a.x.toFixed(4)},${a.y.toFixed(4)},${a.z.toFixed(4)})`);
 
 /** Seconds, and metres run: shared clocks for wind, water, puddles and dunes. */
@@ -242,9 +242,14 @@ export function variedGround(m: THREE.MeshStandardMaterial, tintA: V3, tintB: V3
     sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
       { float n = rFbm(vGround * 0.13); float n2 = rNoise(vGround * 0.7);
         diffuseColor.rgb *= mix(${v3(tintA)}, ${v3(tintB)}, smoothstep(0.32, 0.66, n + (n2 - 0.5) * 0.25));
-        ${dunes ? 'float rp = sin((vGround.y * 1.0 + vGround.x * 0.35 + rNoise(vGround * 0.35) * 3.2) * 7.0); diffuseColor.rgb *= 1.0 + rp * 0.07 * exp(-length(vViewPosition) * 0.03);' : ''} }`);
+        ${dunes ? 'float rp = sin((vGround.y * 1.0 + vGround.x * 0.35 + rNoise(vGround * 0.35) * 3.2) * 7.0); diffuseColor.rgb *= 1.0 + rp * 0.07 * exp(-length(vViewPosition) * 0.03);' : ''} ${key === 'moss' ? DAPPLE : ''} }`);
   });
 }
+
+/** Sun through a moving canopy: warm flecks in cool green shade. */
+const DAPPLE = `{ vec2 dq = vGround * vec2(0.62, 0.42) + vec2(sin(uClock * 0.5) * 0.12, 0.0);
+  float dl = rNoise(dq) * 0.6 + rNoise(dq * 2.7 + 4.0) * 0.4;
+  diffuseColor.rgb *= mix(vec3(0.44, 0.56, 0.46), vec3(1.5, 1.4, 1.02), smoothstep(0.47, 0.66, dl)); }`;
 
 /** The temple causeway: old stone slabs, moss creeping in from both edges, worn clean where feet fall. */
 export function causeway(m: THREE.MeshStandardMaterial, half: number) {
@@ -257,7 +262,8 @@ export function causeway(m: THREE.MeshStandardMaterial, half: number) {
         // Joints are dark in the scan: moss fills those first.
         mossK = smoothstep(0.5, 0.78, n * 0.75 + edge * 0.36 + (0.12 - min(lum, 0.24)) * 1.1 + f * 0.1);
         diffuseColor.rgb *= mix(vec3(0.72, 0.8, 0.66), vec3(1.12, 1.12, 0.98), smoothstep(0.35, 0.65, rFbm(vGround * 0.17 + 5.0)));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.055, 0.135, 0.028) * (0.55 + f), mossK * 0.8); }`);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.18, 0.028) * (0.55 + f), mossK * 0.86);
+        ${DAPPLE} }`);
   });
 }
 
@@ -501,7 +507,7 @@ export class Fauna {
     });
   }
 
-  update(dt: number, move: number, blocked: (x: number, z: number) => boolean) {
+  update(dt: number, move: number, blocked: (x: number, z: number) => boolean, ground?: (x: number, z: number) => number) {
     for (const b of this.beasts) {
       const p = b.obj.position;
       p.z += move;
@@ -526,6 +532,7 @@ export class Fauna {
       b.u.uGait.value += dt * (b.speed / b.h) * (4.4 - run * 1.6);
       b.u.uAmp.value = Math.min(1.5, b.speed * 1.1 / Math.max(0.5, b.h)) * (b.hop ? 0.5 : 1);
       p.y = bolt || b.hop ? Math.abs(Math.sin(b.u.uGait.value * 0.5)) * (b.hop ? 0.3 : 0.5) * run : 0;
+      if (ground) p.y += ground(p.x, p.z);
       const g = bolt || b.mood !== 'graze' || wander ? 0 : 0.5 + 0.5 * Math.sin(b.t * 0.7) > 0.25 ? 1 : 0.1;
       b.u.uGraze.value += (g - b.u.uGraze.value) * Math.min(1, dt * 2.5);
       b.obj.visible = !blocked(p.x, p.z);

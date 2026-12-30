@@ -9,7 +9,8 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 import { bake } from './bake';
-import { piece } from './nature';
+import { gorge, slotWalls } from './dunes';
+import { NATURE, piece } from './nature';
 import { foliage, KIT, patch } from './realism';
 import { burrowerHead } from './worm';
 
@@ -652,6 +653,30 @@ export function hollowLogBay(end: 'in' | 'out' | null, roadW: number): THREE.Gro
 /** Branch-to-branch jump: two snapped boughs carry the trail, a river glints far below. */
 export function forestChasm(roadW: number): THREE.Group {
   const g = new THREE.Group();
+  const stone = NATURE?.ground.block;
+  if (stone) {
+    // The causeway has collapsed into a mossy gorge: ferns and vines on the lips, dark water below.
+    g.add(gorge(stone, true));
+    const deep = new THREE.Mesh(new THREE.PlaneGeometry(44, 14), new THREE.MeshStandardMaterial({ color: 0x061a16, roughness: 0.2, envMapIntensity: 0.12 }));
+    deep.rotation.x = -Math.PI / 2;
+    deep.position.set(0, -24, -5.5);
+    g.add(deep);
+    const add = (name: string, v: number, size: number, x: number, y: number, z: number) => {
+      const p = piece(name, v, size);
+      if (!p) return;
+      p.position.set(x, y, z);
+      p.rotation.y = rand(0, TAU);
+      g.add(p);
+    };
+    for (let i = 0; i < 9; i++) {
+      const x = -17 + i * 4.2 + rand(-1, 1);
+      add('fern_02', i, rand(0.9, 1.5), x, -rand(0.5, 1.1), -10.9);
+      if (Math.abs(x) > roadW / 2 + 1.5) add('thicket', i, rand(2, 3.6), x, -0.4, -12.2);
+    }
+    for (const sx of [-1, 1]) add('jtree', sx + 1, 15, sx * (roadW / 2 + 7), -1.5, -14);
+    g.traverse((o) => void (o.userData.keep = true));
+    return g;
+  }
   const bark = clay(0x6b4a32, 0.95);
   // The trail sits on two huge boughs; their broken ends face each other across the gap.
   for (const [z0, z1] of [[0, 9], [-11, -20]] as const) {
@@ -1028,6 +1053,9 @@ export function ribArch(roadW: number) {
 export function caveBay(end: 'in' | 'out' | null, roadW: number): THREE.Group {
   const g = new THREE.Group();
   const halfW = roadW / 2 + 1.3;
+  const cliff = NATURE?.ground.cliff;
+  if (cliff) g.add(slotWalls(cliff, end, roadW));
+  else {
   for (const sx of [-1, 1]) {
     let y = 0;
     for (let i = 0; i < 3; i++) {
@@ -1049,6 +1077,7 @@ export function caveBay(end: 'in' | 'out' | null, roadW: number): THREE.Group {
   dune.scale.z = 4.2;
   dune.position.y = 8;
   g.add(dune);
+  }
   // A shaft of light through a crack in the roof.
   const beam = new THREE.Mesh(
     new THREE.CylinderGeometry(0.6, 1.6, 6.6, 40, 1, true),
@@ -1065,16 +1094,18 @@ export function caveBay(end: 'in' | 'out' | null, roadW: number): THREE.Group {
   beam.userData.keep = true;
   beam.userData.noShadow = true;
   g.add(beam);
+  if (!cliff) {
   const lamp = lump(0.2, clay(0xffd58a, 0.4, { emissive: 0xffa040, intensity: 1.6 }), 1, 1.2);
   lamp.position.set(-(halfW - 0.1), 2.6, 0);
   g.add(lamp);
+  }
   if (end) {
     const z = end === 'in' ? 4.0 : -4.0;
     const lintel = rbox(halfW * 2 + 6, 2, 1.6, clay(0xb85a33, 0.95), 0.6);
     lintel.position.set(0, 7.6, z);
-    g.add(lintel);
+    if (!cliff) g.add(lintel);
     if (end === 'in') {
-      const s = plank('🏜️ SANDSTONE CAVE', '#8a3f22', '#ffe08a', 7, 1.2);
+      const s = plank(cliff ? '🏜️ SLOT CANYON' : '🏜️ SANDSTONE CAVE', '#8a3f22', '#ffe08a', cliff ? 9 : 7, 1.2);
       s.position.set(0, 7.6, z + 0.85);
       g.add(s);
     }
@@ -1085,7 +1116,9 @@ export function caveBay(end: 'in' | 'out' | null, roadW: number): THREE.Group {
 /** The canyon jump: layered walls dropping away, and the Creeper waiting at the bottom. */
 export function desertChasm(roadW: number): { obj: THREE.Group; animate: (t: number) => void } {
   const g = new THREE.Group();
-  for (const [z, face] of [[0, -1], [-11, 1]] as const) {
+  const cliff = NATURE?.ground.cliff;
+  if (cliff) g.add(gorge(cliff, false));
+  else for (const [z, face] of [[0, -1], [-11, 1]] as const) {
     for (let i = 0; i < 7; i++) {
       const h = 3.2;
       const w = rbox(34, h, 2, clay(ROCK[i % ROCK.length], 0.95), 0.5);
@@ -1419,6 +1452,12 @@ export function wildLandmark(world: 'forest' | 'desert', kind: WildKind, side: n
     if (F) {
       put(cyl(0.18, 0.26, h, clay(0x5c4030, 0.95), 8), x, h / 2, z);
       put(leaves(h * 0.38, clay(pick(LEAF), 0.9), 2, 0.9) as THREE.Mesh, x, h + h * 0.15, z);
+    } else if (NATURE?.models.palm) {
+      const p = piece('palm', (x * 7 + z) | 0, h * 1.25)!;
+      p.traverse((o) => void (o.userData.keep = true));
+      p.position.set(x, -0.1, z);
+      p.rotation.y = x * 3 + z;
+      g.add(p);
     } else {
       g.add(limb(new THREE.Vector3(x, 0, z), new THREE.Vector3(x + 0.3, h, z), 0.22, 0.14, clay(0x8a5a36, 0.95)));
       for (let i = 0; i < 6; i++) {

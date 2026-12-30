@@ -71,15 +71,15 @@ export const PALETTES: Record<WorldName, Palette> = {
   },
   // Late afternoon in an old forest: gold light through a green-blue haze, cool mossy shadows.
   forest: {
-    skyTop: '#2f6f86', skyMid: '#9fd1b8', skyLow: '#ffe1a0', fog: 0x9cc7a9, fogNear: 42, fogFar: 190,
+    skyTop: '#2f6f86', skyMid: '#9fd1b8', skyLow: '#ffe1a0', fog: 0x5f9a5a, fogNear: 34, fogFar: 185,
     hemiSky: 0xe9f7dc, hemiGround: 0x3e5a3a, hemi: 1.45, sun: 0xf6eeb4, sunI: 2.9, fill: 0xbcf2c0, ground: 0x5f8f4a,
-    deep: [0.33, 0.5, 0.46], warm: [0.98, 1.04, 0.93], cool: [0.89, 1.03, 0.99], haze: 0, exposure: 1.4, cloud: 'rgba(240,250,235,0.9)',
+    deep: [0.33, 0.5, 0.46], warm: [1.0, 1.04, 0.9], cool: [0.9, 1.02, 0.96], haze: 0, exposure: 1.4, cloud: 'rgba(240,250,235,0.9)',
   },
   // A vast sand sea at golden hour: deep blue zenith, a pale hot horizon, long warm shadows.
   desert: {
-    skyTop: '#2c5e9e', skyMid: '#c9d9e0', skyLow: '#ffd9a6', fog: 0xeccb98, fogNear: 60, fogFar: 230,
-    hemiSky: 0xfff3dc, hemiGround: 0xb47a4a, hemi: 1.55, sun: 0xffc98a, sunI: 3.1, fill: 0xffe0c0, ground: 0xe2b47a,
-    deep: [0.62, 0.38, 0.26], warm: [1.07, 1.0, 0.88], cool: [0.97, 0.93, 1.02], haze: 0.6, exposure: 1.2, cloud: 'rgba(255,244,228,0.75)',
+    skyTop: '#2c5e9e', skyMid: '#c9d9e0', skyLow: '#ffd9a6', fog: 0xe6cfae, fogNear: 75, fogFar: 232,
+    hemiSky: 0xfff3dc, hemiGround: 0xb47a4a, hemi: 1.55, sun: 0xffd9a8, sunI: 4.2, fill: 0xffe0c0, ground: 0xe2b47a,
+    deep: [0.62, 0.38, 0.26], warm: [1.04, 1.0, 0.93], cool: [0.94, 0.96, 1.06], haze: 0.6, exposure: 1.2, cloud: 'rgba(255,244,228,0.75)',
   },
 };
 

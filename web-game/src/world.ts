@@ -19,7 +19,9 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import * as B from './biomes';
-import { adoptCacti, adoptJungle, NATURE, natureCrossing, natureLayers, natureObstacle, naturePost, Scatter, type Block, type Wild } from './nature';
+import { Dunes, duneH, DUNE_GLSL, trailSand } from './dunes';
+import { jungle } from './jungle';
+import { adoptCacti, adoptJungle, adoptSandstone, NATURE, natureCrossing, natureLayers, natureObstacle, naturePost, Scatter, type Block, type Wild } from './nature';
 import * as R from './realism';
 import * as T from './temple';
 import { Burrower } from './worm';
@@ -30,7 +32,8 @@ const CITY = WORLD === 'city';
 const FOREST = WORLD === 'forest';
 const DESERT = WORLD === 'desert';
 /** Christmas season (Dec 15 - Jan 6, or ?xmas=1 / ?xmas=0): snowfall and festive clay props. */
-const XMAS = !DESERT && (() => {
+const XMAS = CITY && // no snow in the jungle
+  (() => {
   const q = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('xmas') : null;
   if (q !== null) return q !== '0';
   const d = new Date();
@@ -47,7 +50,7 @@ const SUN_DIR = R.SUN;
 const ROAD_W = LANE_W * 3 + 1.6;
 /** Forest: a river runs along the right of the trail, from the bank's edge out to the far shore. */
 const RIVER_X0 = ROAD_W / 2 + 2.5;
-const RIVER_W = 20;
+const RIVER_W = 9;
 /** Metres between a linked pair of places. */
 const PAIR_GAP = 20;
 // Test aid: ?vehicle=auto makes all traffic that model.
@@ -278,7 +281,7 @@ const GradeShader = {
  * in a fixed band and scroll in the shader (uScroll), so nothing is recycled on the CPU. The curved
  * world bend is applied too, so they sit on the same horizon as everything else.
  */
-interface FieldOpts { inner?: [number, number]; depth?: number | [number, number]; h?: [number, number]; blades?: number; clump?: boolean; base?: number; tip?: number; greens?: number[]; blooms?: number[]; bloomRate?: number }
+interface FieldOpts { inner?: [number, number]; depth?: number | [number, number]; h?: [number, number]; blades?: number; clump?: boolean; base?: number; tip?: number; greens?: number[]; blooms?: number[]; bloomRate?: number; /** Grow in this many tight patches (desert) instead of a lawn. */ patches?: number }
 function grassField(count: number, len: number, o: FieldOpts = {}) {
   const blade = new THREE.BufferGeometry();
   const pos: number[] = [], col: number[] = [];
@@ -306,13 +309,17 @@ function grassField(count: number, len: number, o: FieldOpts = {}) {
   g.instanceCount = count;
   const off = new Float32Array(count * 4), tint = new Float32Array(count * 3);
   const flowers = [new THREE.Color(0xf39a6b), new THREE.Color(0xf6c94c), new THREE.Color(0xf48fb1), new THREE.Color(0xfff4dc)];
+  const spots = Array.from({ length: o.patches ?? 0 }, (_, i) => [(i % 2 ? 1 : -1) * (ROAD_W / 2 + 0.6 + Math.pow(Math.random(), 1.4) * 14), Math.random() * len]);
   for (let i = 0; i < count; i++) {
     const side = i % 2 ? 1 : -1;
     // Dense along the pavement edge, thinning out behind (mostly hidden by buildings anyway).
     const depth = Array.isArray(o.depth) ? o.depth[side < 0 ? 0 : 1] : o.depth ?? 8;
     const d = Math.pow(Math.random(), 1.9) * depth;
     const inner = o.inner ? o.inner[side < 0 ? 0 : 1] : 5.15;
-    off.set([side * (ROAD_W / 2 + inner + d), Math.random() * len, 0.6 + Math.random() * 0.4, Math.random() * 6.28], i * 4);
+    const pt = o.patches ? spots[(Math.random() * spots.length) | 0] : null;
+    const px = pt ? Math.max(ROAD_W / 2 + 0.6, Math.abs(pt[0]) + (Math.random() + Math.random() - 1) * 2.4) * Math.sign(pt[0]) : 0;
+    if (pt) off.set([px, (pt[1] + (Math.random() + Math.random() - 1) * 3 + len) % len, 0.6 + Math.random() * 0.5, Math.random() * 6.28], i * 4);
+    else off.set([side * (ROAD_W / 2 + inner + d), Math.random() * len, 0.6 + Math.random() * 0.4, Math.random() * 6.28], i * 4);
     const f = Math.random() < (o.bloomRate ?? 0.06) ? flowers[(Math.random() * 4) | 0] : null;
     const v = 0.85 + Math.random() * 0.3;
     tint.set(f ? [f.r * 1.6, f.g * 1.6, f.b * 1.6] : [v, v * (0.95 + Math.random() * 0.1), v * 0.9], i * 3);
@@ -323,8 +330,8 @@ function grassField(count: number, len: number, o: FieldOpts = {}) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   mat.userData.curved = true; // has its own bend below; don't let prepare() replace this shader
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, uniforms, { uBend: BEND, uHill: HILL });
-    sh.vertexShader = 'uniform vec2 uBend; uniform vec3 uHill; uniform float uScroll; uniform float uTime; uniform float uLen; attribute vec4 aOff; attribute vec3 aTint; varying vec3 vTint; varying float vTip;\n' + sh.vertexShader
+    Object.assign(sh.uniforms, uniforms, { uBend: BEND, uHill: HILL, uTravel: R.CLOCK.travel });
+    sh.vertexShader = 'uniform vec2 uBend; uniform vec3 uHill; uniform float uScroll; uniform float uTime; uniform float uLen; attribute vec4 aOff; attribute vec3 aTint; varying vec3 vTint; varying float vTip;\n' + (DESERT ? 'uniform float uTravel;\n' + DUNE_GLSL : '') + sh.vertexShader
       .replace('#include <begin_vertex>', `
         vec3 transformed = position; vTip = position.y;
         float cr = cos(aOff.w), sr = sin(aOff.w);
@@ -335,7 +342,7 @@ function grassField(count: number, len: number, o: FieldOpts = {}) {
         float gust = sin(uTime * 1.7 + zz0 * 0.21 + aOff.x * 0.3) * 0.6 + sin(uTime * 3.1 + aOff.y) * 0.25;
         transformed.x += gust * 0.35 * hh;
         transformed.z += cos(uTime * 1.3 + aOff.y * 0.5) * 0.12 * hh;
-        transformed += vec3(aOff.x, abs(aOff.x) < ${(ROAD_W / 2 + 5).toFixed(2)} ? 0.22 : 0.0, zz0);
+        transformed += vec3(aOff.x, ${DESERT ? 'duneH(vec2(aOff.x, zz0 - uTravel)) - 0.03' : `abs(aOff.x) < ${(ROAD_W / 2 + 5).toFixed(2)} ? 0.22 : 0.0`}, zz0);
         vTint = aTint;`)
       .replace('#include <project_vertex>', '#include <project_vertex>\n' + CURVE_GLSL);
     // Backlit: the low sun glows through the tips of blades that stand between it and the camera.
@@ -585,6 +592,7 @@ export class World {
   private water?: ReturnType<typeof riverWater>;
   /** Forest/desert: the realistic, instanced roadside (photo-scanned assets). */
   private nature?: Scatter;
+  private dunes?: Dunes;
   /** Metres per texture tile along the run (road, verges): how fast each scrolls. */
   private roadTile = 10;
   private sideTile = 4;
@@ -701,7 +709,8 @@ export class World {
     fill.position.set(6, 8, 18);
     s.add(fill);
     const sun = new THREE.DirectionalLight(PAL.sun, PAL.sunI);
-    sun.position.set(-14, 16, -22);
+    if (DESERT) sun.position.set(-26, 16, -28); // low and from the side: long shadows, dark slip faces
+    else sun.position.set(-14, 16, -22);
     sun.target.position.set(0, 0, -6);
     sun.castShadow = true;
     sun.shadow.mapSize.set(MOBILE ? 1024 : 2048, MOBILE ? 1024 : 2048);
@@ -838,6 +847,15 @@ export class World {
       s.add(kerb);
     }
     if (!CITY && NATURE) this.realGround(road, verges);
+    if (DESERT && NATURE) {
+      // One piece of country from the trail's edge to the skyline replaces the flat strips.
+      for (const v of verges) v.visible = false;
+      const tex = NATURE.ground.trail;
+      this.dunes = new Dunes(tex);
+      s.add(this.dunes.group);
+      const old = road.material as THREE.MeshStandardMaterial;
+      road.material = trailSand({ map: old.map!, normal: old.normalMap! });
+    }
     verges.forEach((v, i) => {
       const m = v.material as THREE.MeshStandardMaterial;
       if (FOREST) R.variedGround(m, i % 2 ? [0.2, 0.5, 0.15] : [0.34, 0.6, 0.22], i % 2 ? [0.32, 0.86, 0.22] : [0.5, 1.0, 0.3], 'moss');
@@ -845,7 +863,7 @@ export class World {
       if (DESERT) R.variedGround(m, [1.0, 0.9, 0.78], [1.14, 1.04, 0.92], 'dune', i % 2 === 1);
     });
     if (FOREST) R.causeway(road.material as THREE.MeshStandardMaterial, ROAD_W / 2);
-    if (DESERT) R.variedGround(road.material as THREE.MeshStandardMaterial, [0.92, 0.86, 0.8], [1.12, 1.06, 1.0], 'trail');
+    if (DESERT && !NATURE) R.variedGround(road.material as THREE.MeshStandardMaterial, [0.92, 0.86, 0.8], [1.12, 1.06, 1.0], 'trail');
     // Sharp lane lines and tiles far down the road (cheap, big win at grazing angles).
     const aniso = Math.min(this.renderer.capabilities.getMaxAnisotropy(), MOBILE ? 4 : 8);
     for (const t of [this.roadTex, this.sideTex, this.kerbTex]) t.anisotropy = aniso;
@@ -853,9 +871,9 @@ export class World {
     // Forest: lush undergrowth (on the far shore across the river too); desert: sparse dry tufts.
     const farShore = RIVER_X0 - ROAD_W / 2 + RIVER_W + 0.6;
     this.grass = FOREST
-      ? grassField(MOBILE ? 8000 : 15000, 120, { inner: [0.25, 0.25], depth: [9, 2.2], base: 0x12330c, tip: 0x7fbf3a, bloomRate: 0.035, h: [0.32, 0.8], blades: 7 })
+      ? grassField(MOBILE ? 8000 : 15000, 120, { inner: [0.25, 0.25], depth: [9, 2.2], base: 0x0f3309, tip: 0x74c22e, bloomRate: 0.03, h: [0.3, 0.75], blades: 7 })
       : DESERT
-        ? grassField(MOBILE ? 1300 : 2600, 130, { inner: [0.4, 0.4], depth: 11, base: 0x6b5a30, tip: 0xd8bd78, bloomRate: 0, h: [0.35, 0.75], blades: 9, clump: true })
+        ? grassField(MOBILE ? 420 : 800, 130, { inner: [0.5, 0.5], depth: 14, base: 0x9c8444, tip: 0xe0c67c, bloomRate: 0, h: [0.35, 0.8], blades: 14, clump: true, patches: 34 })
         : grassField(MOBILE ? 4000 : 8000, 160, { base: 0x2c4018, tip: 0x8fa850, h: [0.22, 0.5], blades: 6 });
     this.grass.mesh.renderOrder = -2;
     s.add(this.grass.mesh);
@@ -960,8 +978,10 @@ export class World {
 
     if (!clayRoadside && NATURE) {
       adoptCacti();
+      if (DESERT) adoptSandstone(T.junglePlants().palm);
       if (FOREST) {
         adoptJungle(T.junglePlants());
+        if (NATURE.puffs) Object.assign(NATURE.models, jungle(NATURE.puffs, NATURE.ground.bark!));
         // Ruins of the lost temple stand all along the causeway.
         for (let i = 0; i < SIDE_COUNT; i++) for (const side of [-1, 1]) {
           if (side > 0 && i % 2) continue;
@@ -969,14 +989,6 @@ export class World {
           p.position.z = -i * SEG - (side > 0 ? 6 : rand(0, 3));
           this.props.push(p);
           s.add(p);
-        }
-        // Boughs with vines close the canopy over the trail now and then.
-        for (let i = 3; i < SIDE_COUNT; i += 6) {
-          const o = B.bough(ROAD_W);
-          o.position.z = -i * SEG;
-          o.position.y = 1.2;
-          this.overhead.push(o);
-          s.add(o);
         }
       }
       this.nature = new Scatter(NATURE, natureLayers(WORLD as Wild, ROAD_W, { x0: RIVER_X0, w: RIVER_W }), LOW_END ? 0.55 : MOBILE ? 0.8 : 1);
@@ -1041,7 +1053,7 @@ export class World {
     for (let i = 0; i < N; i++) pos.set([rand(-16, 16), DESERT ? rand(0.2, 2.5) : rand(0.3, 9), rand(-70, 8)], i * 3);
     const pg = new THREE.BufferGeometry();
     pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    this.petals = new THREE.Points(pg, new THREE.PointsMaterial({ map: petalTex, size: DESERT ? 0.7 : 0.32, transparent: true, depthWrite: false, alphaTest: DESERT ? 0 : 0.1, opacity: DESERT ? 0.7 : 1 }));
+    this.petals = new THREE.Points(pg, new THREE.PointsMaterial({ map: petalTex, size: DESERT ? 0.45 : 0.32, transparent: true, depthWrite: false, alphaTest: DESERT ? 0 : 0.1, opacity: DESERT ? 0.13 : 1 }));
     if (FOREST) {
       this.flies = fireflies(MOBILE ? 110 : 220, 140);
       s.add(this.flies.points);
@@ -1891,7 +1903,8 @@ export class World {
     R.CLOCK.travel.value += move;
     if (this.roadNor) this.roadNor.offset.y = (this.roadTex.offset.y * 3) % 1;
     const blocks = this.natureBlocks();
-    this.fauna.update(dt, move, (x, z) => blocks.some((b) => z > b.z0 && z < b.z1 && (b.side === 0 || Math.sign(x) === b.side) && Math.abs(x) < b.reach));
+    this.fauna.update(dt, move, (x, z) => blocks.some((b) => z > b.z0 && z < b.z1 && (b.side === 0 || Math.sign(x) === b.side) && Math.abs(x) < b.reach), DESERT ? (x, z) => duneH(x, z - R.CLOCK.travel.value) : undefined);
+    this.dunes?.update();
     if (this.water) {
       const u = this.water.uniforms;
       u.uTime.value = t % 1000;

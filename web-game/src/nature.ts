@@ -11,19 +11,23 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { KIT, litTree, sway } from './realism';
+import { archCrossing, duneH, sandstone } from './dunes';
+import { CLOCK } from './realism';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type Wild = 'forest' | 'desert';
 type Part = { geo: THREE.BufferGeometry; mat: THREE.Material };
 type Variant = { parts: Part[]; size: THREE.Vector3 };
+type Tex2 = { map: THREE.Texture; normal: THREE.Texture };
 export type Pack = {
   models: Record<string, Variant[]>;
   imps: Record<string, { tex: THREE.Texture; aspect: number }>;
-  ground: Record<'trail' | 'soil', { map: THREE.Texture; normal: THREE.Texture }> & { block?: { map: THREE.Texture; normal: THREE.Texture } };
+  ground: Record<'trail' | 'soil', { map: THREE.Texture; normal: THREE.Texture }> & { block?: Tex2; bark?: Tex2; cliff?: Tex2 };
+  puffs?: THREE.Texture;
 };
 
 const MODELS: Record<Wild, string[]> = {
-  forest: ['dead_tree_trunk', 'dead_tree_trunk_02', 'tree_stump_01', 'tree_stump_02', 'fern_02', 'rock_moss_set_01', 'rock_moss_set_02', 'root_cluster_01', 'shrub_03', 'shrub_04', 'calathea', 'anthurium'],
+  forest: ['dead_tree_trunk', 'dead_tree_trunk_02', 'tree_stump_01', 'tree_stump_02', 'fern_02', 'rock_moss_set_01', 'rock_moss_set_02', 'root_cluster_01', 'calathea', 'anthurium', 'philodendron', 'pachira', 'broadleaf', 'periwinkle', 'weed'],
   desert: ['namaqualand_cliff_01', 'namaqualand_cliff_02', 'namaqualand_boulder_02', 'namaqualand_boulder_04', 'namaqualand_boulders_01', 'quiver_tree_01', 'quiver_tree_02', 'dead_quiver_trunk', 'wild_rooibos_bush', 'dry_branches_medium_01', 'moon_rock_02', 'moon_rock_04', 'wooden_crate_01'],
 };
 const IMPS: Record<Wild, string[]> = { forest: ['tree_a', 'tree_b', 'tree_c'], desert: [] };
@@ -111,12 +115,14 @@ export async function loadNature(world: Wild): Promise<Pack> {
         pack.imps[n] = { tex: t, aspect: img.width / img.height };
       }),
     ),
-    ...(world === 'forest' ? (['trail', 'soil', 'block'] as const) : (['trail', 'soil'] as const)).map(async (k) => {
-      const f = world === 'forest' && k === 'trail' ? 'path' : k; // the forest runs on a mossy stone causeway
+    ...(world === 'forest' ? [tex('puffs.webp', true).then((t) => void (pack.puffs = t))] : []),
+    ...(world === 'forest' ? (['trail', 'soil', 'block', 'bark'] as const) : (['trail', 'cliff'] as const)).map(async (k) => {
+      const f = k === 'trail' ? (world === 'forest' ? 'path' : 'sand') : k; // a mossy stone causeway, or packed sand
       const [map, normal] = await Promise.all([tex(`${f}_diff.webp`, true), tex(`${f}_nor.webp`, false)]);
       pack.ground[k] = { map, normal };
     }),
   ]);
+  if (world === 'desert') pack.ground.soil = pack.ground.trail;
   NATURE = pack;
   return pack;
 }
@@ -140,6 +146,12 @@ export type Layer = {
   tint?: number;
   /** Wind: how far the tips lean, as a share of the height. */
   sway?: number;
+  /** Radius that must stay off the lanes, when it isn't the whole footprint (a tree's trunk, m at full size). */
+  foot?: number;
+  /** Built to face the trail (+x points at it): turned to match its side, not at random. */
+  face?: boolean;
+  /** Shows in the river mirror. */
+  reflect?: boolean;
 };
 
 type Inst = { x: number; z: number; y: number; s: number; yaw: number; flip: number; band: Band; layer: Layer; sp: Species; slot: number; base: number };
@@ -148,6 +160,7 @@ type Species = { meshes: THREE.InstancedMesh[]; imp: boolean; height: number; /*
 export type Block = { z0: number; z1: number; side: number; reach: number };
 
 const LEN = 230;
+let DUNES = false;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
 
@@ -179,7 +192,7 @@ export class Scatter {
           im.castShadow = !!L.shadow;
           im.receiveShadow = !sp.imp;
           im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-          im.userData.reflect = sp.imp; // trees show in the river mirror; small props don't
+          im.userData.reflect = sp.imp || !!L.reflect; // trees show in the river mirror; small props don't
           sp.meshes[i] = im;
           this.group.add(im);
         });
@@ -222,13 +235,18 @@ export class Scatter {
     i.s = h / i.sp.height;
     // Whatever way it's turned, it stays off the lanes (which end 4.4 m out): move it further away,
     // or shrink it where there's no room to move (the strip between trail and river).
-    const reach = i.sp.reach * i.s, room = Math.abs(i.x) - 4.6;
+    const reach = L.foot ?? i.sp.reach * i.s, room = Math.abs(i.x) - 4.6;
     if (reach > room) {
       if (i.band.x1 - i.band.x0 < 3) i.s *= Math.max(0.15, room / reach);
       else i.x = i.band.side * (4.6 + reach);
     }
     i.y = -(L.sink ?? 0) * h;
-    i.yaw = rand(0, Math.PI * 2);
+    i.yaw = L.face ? (i.band.side < 0 ? 0 : Math.PI) + rand(-0.35, 0.35) : rand(0, Math.PI * 2);
+    // Desert: stand on the dunes (bigger things settle on the lowest ground under them).
+    if (DUNES) {
+      const z = i.z - CLOCK.travel.value, r = Math.min(12, i.sp.reach * i.s * 0.5);
+      i.y += Math.min(duneH(i.x, z), duneH(i.x - r, z), duneH(i.x + r, z), duneH(i.x, z - r), duneH(i.x, z + r));
+    }
     i.flip = Math.random() < 0.5 ? -1 : 1;
   }
 
@@ -270,6 +288,13 @@ export function adoptJungle(plants: Record<string, Variant[]>) {
   if (KIT.fauna.ruin) NATURE.models.ruin = [KIT.fauna.ruin];
 }
 
+/** Desert: the sandstone towers and arches. */
+export function adoptSandstone(palm?: Variant[]) {
+  if (!NATURE?.ground.cliff) return;
+  Object.assign(NATURE.models, sandstone(NATURE.ground.cliff), palm ? { palm } : {});
+  DUNES = true;
+}
+
 /** The cacti come with the animals' pack; list them with the rest of the scans. */
 export function adoptCacti() {
   for (const k of ['saguaro', 'pear']) if (NATURE && KIT.fauna[k]) NATURE.models[k] = [KIT.fauna[k]];
@@ -283,18 +308,27 @@ export function natureLayers(world: Wild, rw: number, river: { x0: number; w: nu
     const L = (x0: number, x1: number): Band => ({ side: -1, x0: e + x0, x1: e + x1 });
     const far: Band = { side: 1, x0: shore, x1: shore + 30 };
     const bank: Band = { side: 1, x0: e + 0.7, x1: river.x0 - 0.3 };
+    const shoreBand: Band = { side: 1, x0: shore, x1: shore + 3 };
     return [
-      { imps: ['tree_a', 'tree_b', 'tree_c'], count: 120, bands: [L(5, 12), L(9, 22), L(16, 44), far, far], h: [11, 20] },
-      { models: ['palm'], count: 34, bands: [L(4.5, 9), L(7, 20), far], h: [8, 14], sway: 0.02 },
-      { models: ['banana'], count: 54, bands: [L(1.6, 4), L(2.5, 9), far], h: [1.8, 3.8], sway: 0.05 },
-      { models: ['anthurium', 'calathea'], count: 56, bands: [L(0.5, 3), L(1, 6), bank], h: [0.7, 1.5], sway: 0.05 },
-      { models: ['ruin'], count: 4, bands: [L(17, 32)], h: [10, 16], sink: 0.03 },
-      { models: ['fern_02'], count: 46, bands: [L(0.5, 7), L(0.5, 4), bank], h: [0.6, 1.1], sink: 0.05, sway: 0.09 },
-      { models: ['shrub_03', 'shrub_04'], count: 22, bands: [L(1.5, 9), far], h: [0.9, 1.8], sink: 0.05, sway: 0.06 },
-      { models: ['rock_moss_set_01', 'rock_moss_set_02'], count: 46, bands: [L(0.6, 10), bank, far], h: [0.35, 1.3], shadow: true, sink: 0.12 },
-      { models: ['dead_tree_trunk', 'dead_tree_trunk_02'], count: 6, bands: [L(1.5, 12)], h: [5, 9], byLength: true, shadow: true, sink: 0.01 },
-      { models: ['tree_stump_01', 'tree_stump_02'], count: 5, bands: [L(1.2, 10)], h: [0.6, 1.1], shadow: true, sink: 0.08 },
-      { models: ['root_cluster_01'], count: 8, bands: [L(2, 12)], h: [0.8, 1.5], sink: 0.15 },
+      // From the back: a wall of trees, the big trees, leaning ones that close the canopy, then the tangle.
+      { imps: ['tree_a', 'tree_b', 'tree_c'], count: 44, bands: [L(24, 48), { side: 1, x0: shore + 14, x1: shore + 34 }], h: [15, 24] },
+      { models: ['jtree'], count: 60, bands: [L(5, 8.5), L(8, 22), L(5, 10), { side: 1, x0: shore + 1.5, x1: shore + 7 }, { side: 1, x0: shore + 4, x1: shore + 18 }], h: [12, 19], foot: 1.2, reflect: true },
+      { models: ['leaning'], count: 44, bands: [{ side: -1, x0: e + 2.6, x1: e + 3.8 }, { side: 1, x0: e + 1.5, x1: e + 2 }], h: [10.5, 14], foot: 0.7, face: true, reflect: true },
+      { models: ['thicket'], count: 112, bands: [L(2, 3.6), L(2.6, 5), L(4, 9), shoreBand, shoreBand], h: [1.9, 4.2], foot: 1.3, reflect: true },
+      { models: ['palm'], count: 16, bands: [L(5, 14), far], h: [9, 14], sway: 0.02 },
+      { models: ['banana'], count: 26, bands: [L(2, 5), L(3, 9), shoreBand], h: [1.8, 3.6], sway: 0.05 },
+      { models: ['philodendron'], count: 60, bands: [L(0.6, 2), L(0.9, 3), bank], h: [0.8, 1.7], sway: 0.05, foot: 0.35 },
+      { models: ['broadleaf'], count: 56, bands: [L(0.6, 2.4), bank], h: [0.8, 1.7], sway: 0.06, foot: 0.3 },
+      { models: ['pachira'], count: 12, bands: [L(1.6, 5)], h: [1.8, 3.4], sway: 0.05 },
+      { models: ['periwinkle'], count: 26, bands: [L(0.4, 1.8), bank], h: [0.6, 1.1], sway: 0.06, foot: 0.15 },
+      { models: ['weed'], count: 24, bands: [L(0.3, 1.2), bank], h: [0.25, 0.45], sway: 0.05, foot: 0.1 },
+      { models: ['anthurium', 'calathea'], count: 26, bands: [L(0.5, 3), bank], h: [0.6, 1.2], sway: 0.05 },
+      { models: ['ruin'], count: 3, bands: [L(20, 32)], h: [10, 16], sink: 0.03 },
+      { models: ['fern_02'], count: 66, bands: [L(0.35, 1.4), L(0.5, 4), bank], h: [0.6, 1.25], sink: 0.05, sway: 0.09, foot: 0.5 },
+      { models: ['rock_moss_set_01', 'rock_moss_set_02'], count: 34, bands: [L(0.6, 6), bank], h: [0.35, 1.2], shadow: true, sink: 0.12 },
+      { models: ['dead_tree_trunk', 'dead_tree_trunk_02'], count: 5, bands: [L(1.5, 8)], h: [5, 9], byLength: true, shadow: true, sink: 0.01 },
+      { models: ['tree_stump_01', 'tree_stump_02'], count: 4, bands: [L(1.2, 8)], h: [0.6, 1.1], shadow: true, sink: 0.08 },
+      { models: ['root_cluster_01'], count: 6, bands: [L(2, 9)], h: [0.8, 1.5], sink: 0.15 },
     ];
   }
   const B = (x0: number, x1: number): Band[] => [
@@ -302,16 +336,19 @@ export function natureLayers(world: Wild, rw: number, river: { x0: number; w: nu
     { side: 1, x0: e + x0, x1: e + x1 },
   ];
   return [
-    { models: ['namaqualand_cliff_01', 'namaqualand_cliff_02'], count: 10, bands: B(38, 75), h: [20, 34], byLength: true, sink: 0.04 },
-    { models: ['namaqualand_boulder_02', 'namaqualand_boulder_04', 'namaqualand_boulders_01'], count: 30, bands: [...B(3, 14), ...B(10, 30)], h: [1.2, 4.5], shadow: true, sink: 0.12 },
-    { models: ['quiver_tree_01', 'quiver_tree_02'], count: 11, bands: B(4, 26), h: [4, 7.5], shadow: true },
-    { models: ['dead_quiver_trunk'], count: 8, bands: B(3, 20), h: [2.5, 4.5], shadow: true },
-    { models: ['saguaro'], count: 9, bands: B(2.5, 24), h: [3, 6], shadow: true, sink: 0.01 },
-    { models: ['pear'], count: 8, bands: B(1, 12), h: [0.9, 1.7], shadow: true, sink: 0.03 },
-    { models: ['wild_rooibos_bush'], count: 30, bands: B(0.8, 16), h: [0.5, 1.2], sink: 0.05, tint: 2.2, sway: 0.06 },
-    { models: ['dry_branches_medium_01'], count: 16, bands: B(0.6, 8), h: [0.25, 0.5], sink: 0.1, tint: 1.6 },
-    { models: ['moon_rock_02', 'moon_rock_04'], count: 34, bands: B(0.6, 10), h: [0.2, 0.7], shadow: true, sink: 0.2 },
-    { models: ['wooden_crate_01'], count: 8, bands: B(1.2, 5), h: [1.4, 2.1], byLength: true, shadow: true },
+    // Sandstone country on the skyline, scanned rock and living things up close, bare sand between.
+    { models: ['butte'], count: 15, bands: [...B(46, 70), ...B(62, 104)], h: [20, 44], sink: 0.05 },
+    { models: ['arch'], count: 2, bands: B(24, 40), h: [14, 20], sink: 0.08 },
+    { models: ['namaqualand_cliff_01', 'namaqualand_cliff_02'], count: 6, bands: B(30, 60), h: [18, 30], byLength: true, sink: 0.12 },
+    { models: ['namaqualand_boulder_02', 'namaqualand_boulder_04', 'namaqualand_boulders_01'], count: 18, bands: [...B(3, 10), ...B(8, 28)], h: [1, 3.6], shadow: true, sink: 0.2 },
+    { models: ['quiver_tree_01', 'quiver_tree_02'], count: 8, bands: B(4, 22), h: [4, 7.5], shadow: true, sink: 0.01 },
+    { models: ['dead_quiver_trunk'], count: 4, bands: B(3, 16), h: [2.5, 4.5], shadow: true, sink: 0.01 },
+    { models: ['saguaro'], count: 7, bands: B(2.5, 20), h: [3, 6], shadow: true, sink: 0.02 },
+    { models: ['palm'], count: 9, bands: B(3, 16), h: [5.5, 9], sway: 0.02, shadow: true, foot: 0.6 },
+    { models: ['pear'], count: 7, bands: B(1, 10), h: [0.9, 1.7], shadow: true, sink: 0.05 },
+    { models: ['wild_rooibos_bush'], count: 16, bands: B(0.8, 14), h: [0.5, 1.2], sink: 0.08, tint: 2.2, sway: 0.06 },
+    { models: ['dry_branches_medium_01'], count: 6, bands: B(0.6, 7), h: [0.25, 0.5], sink: 0.1, tint: 1.6 },
+    { models: ['moon_rock_02', 'moon_rock_04'], count: 16, bands: B(0.6, 9), h: [0.2, 0.6], shadow: true, sink: 0.25 },
   ];
 }
 
@@ -393,6 +430,10 @@ export function natureObstacle(world: Wild, vehicle: string): { obj: THREE.Group
 export function natureCrossing(world: Wild, roadW: number): { obj: THREE.Group; len: number; side: number } | null {
   if (!NATURE) return null;
   const g = new THREE.Group();
+  if (world === 'desert' && NATURE.ground.cliff) {
+    g.add(archCrossing(NATURE.ground.cliff));
+    return { obj: g, len: 8, side: 3 };
+  }
   const half = roadW / 2 + 5; // clear of the outside lanes
   let top = 0;
   for (const sx of [-1, 1]) {
