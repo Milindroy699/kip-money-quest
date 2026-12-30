@@ -17,6 +17,10 @@ export interface Ent {
   done: boolean;
   /** Traffic drives the same way as you, a little slower, so you catch it up. */
   speed?: number;
+  /** Traffic: how fast it is going right now (m/s); it brakes and pulls away, never jumps or reverses. */
+  v?: number;
+  /** Traffic: slowing down or held (0 to 1), for the brake lights and the nose dip. */
+  brake?: number;
   /** Where it is across the road right now, in lanes (traffic glides between lanes; hits use this, not `lane`). */
   x?: number;
   /** How far it reaches ahead of its back end (metres), measured from its model. */
@@ -143,6 +147,9 @@ export interface State {
   stunT: number;
   /** The current jump is the big Emergency Fund leap. */
   leap: boolean;
+  /** The next gap in the road (distance from the start), and the lane traffic keeps clear for Kip's run-up. */
+  openAt: number;
+  openLane: Lane;
   /** Booster time left, in seconds (shield: > 0 while held). */
   boost: Record<Booster, number>;
   autoBankT: number;
@@ -209,6 +216,8 @@ export function createGame(seed: number, walkthrough = false): State {
     hurtT: 0,
     stunT: 0,
     leap: false,
+    openAt: 0,
+    openLane: 0,
     boost: { magnet: 0, shield: 0, sip: 0 },
     autoBankT: 0,
     boostMeter: 0.35,
@@ -275,6 +284,8 @@ function spawnRow(s: State) {
   }
   if (levelEnd - s.nextRowAt < 70 && levelEnd - s.nextRowAt >= 34 && !s.ents.some((e) => e.kind === 'gate' && Math.abs(e.z + s.distance - (levelEnd - 40)) < 3)) {
     add(s, 'gate', lane, levelEnd - 40 - s.distance);
+    s.openAt = levelEnd;
+    s.openLane = lane; // through the last gate and straight on to the jump
     for (let i = 1; i <= 4; i++) add(s, 'coin', lane, levelEnd - 40 - s.distance - i * 2.6);
   }
 
@@ -360,6 +371,59 @@ function hit(s: State, kind: 'sale' | 'scooter' | 'fee') {
   s.events.push({ kind, amount: Math.round(taken) });
 }
 
+/** Traffic stops with its nose this far short of the gap (m), under the warning board. */
+export const STOP_LINE = 7.6;
+const reach = (e: Ent) => (e.speed ? (e.len ?? 2.5) + 0.3 : 0.5);
+
+/**
+ * Traffic drives like traffic: it keeps its distance, changes lane when something is in the way, and
+ * brakes to a stop at the line before a gap in the road (only Kip can jump). Stopped vehicles queue
+ * in two lanes; the lane with the last INVEST gate stays open, so there is always a clear run-up.
+ */
+function drive(s: State, dt: number) {
+  for (const e of s.ents) {
+    if (!e.speed || e.done) continue;
+    e.x ??= e.lane;
+    e.v ??= e.speed;
+    const nose = e.z + reach(e);
+    const edge = Math.ceil((s.distance + e.z + 0.01) / LEVEL_LEN) * LEVEL_LEN - s.distance;
+    const open = Math.abs(edge + s.distance - s.openAt) < 1 ? s.openLane : null;
+    const inLane = (o: Ent, lane: number) => o !== e && !o.done && o.kind !== 'coin' && o.kind !== 'chasm' && (o.lane === lane || Math.abs((o.x ?? o.lane) - lane) < 0.6);
+    const next = (lane: number) => s.ents.reduce<Ent | null>((a, o) => (inLane(o, lane) && o.z > e.z && (!a || o.z < a.z) ? o : a), null);
+    /** How fast it may go and still stop (or match speed) behind o. */
+    const behind = (o: Ent | null) => {
+      if (!o) return Infinity;
+      const d = Math.max(0, o.speed ? o.z - nose - 1 : Math.min(o.z - nose - 1.5, o.z - 7 - e.z));
+      const ov = o.v ?? 0;
+      return Math.min(Math.sqrt(9 * d + ov * ov), ov + d / 0.6);
+    };
+    // Change lane: out of the open lane before a gap, or round whatever is in the way.
+    const beside = ([e.lane - 1, e.lane + 1] as Lane[]).filter((l) => l >= -1 && l <= 1 && l !== open);
+    const settled = Math.abs(e.lane - e.x) < 0.05;
+    const ahead = next(e.lane);
+    if (settled && e.v > 1.5 && e.z > 8 && (e.lane === open || (ahead && ahead.z < e.z + 9))) {
+      const busy = (l: number, back: number, front: number) => s.ents.some((o) => inLane(o, l) && o.kind !== 'gate' && o.z + reach(o) > e.z - back && o.z < nose + front);
+      // Never box Kip in: pulling out beside something must leave the third lane clear.
+      const free = beside.find((l) => !s.ents.some((o) => inLane(o, l) && o.z + reach(o) > e.z - 2 && o.z < nose + (o.speed ? 2 : 8))
+        && (e.lane === open || !([-1, 0, 1] as Lane[]).some((k) => k !== l && k !== e.lane && busy(k, 6, 9))));
+      if (free !== undefined) e.lane = free;
+    }
+    let want = Math.min(e.speed, behind(next(e.lane)));
+    // Still in the open lane: fall in behind the shorter queue next door.
+    if (e.lane === open && beside.length) want = Math.min(want, Math.max(...beside.map((l) => behind(next(l)))));
+    const d = Math.max(0, edge - STOP_LINE - nose);
+    want = Math.min(want, Math.sqrt(9 * d), d / 0.6);
+    const dv = Math.max(-14 * dt, Math.min(4 * dt, want - e.v));
+    e.v = Math.max(0, e.v + dv);
+    if (e.v < 0.05 && want < 0.05) e.v = 0;
+    const slowing = dv < -1.5 * dt || e.v < 0.4 ? 1 : 0;
+    e.brake = (e.brake ?? 0) + (slowing - (e.brake ?? 0)) * Math.min(1, dt * 10);
+    // Hits follow the vehicle you can see: it takes a moment to change lanes, and it can't slide sideways when stopped.
+    const off = e.lane - e.x;
+    e.x += Math.sign(off) * Math.min(Math.abs(off), Math.min(2.2, e.v * 0.5) * dt);
+  }
+}
+
 export function step(s: State, dtRaw: number) {
   if (s.over) return;
   const real = Math.min(dtRaw, 0.05);
@@ -429,32 +493,14 @@ export function step(s: State, dtRaw: number) {
   // The Melt creeps up, faster later on and faster when you're carrying a lot of idle cash.
   s.gap -= (0.018 + 0.03 * progress + Math.min(s.pocket, 150) * 0.00012) * dt;
 
+  drive(s, dt);
   const airborne = jumpHeight(s) > 0.55;
   for (const e of s.ents) {
     if (e.done) {
       e.z -= move;
       continue;
     }
-    e.z -= move - (e.speed ?? 0) * dt;
-    // Traffic never drives into the thing ahead of it in its lane (a gate, a stall, a fee bar, a
-    // booster or another vehicle): it holds 7 m back, so good and bad things never overlap.
-    // Blocked? Pull into a free neighbouring lane; if there's none, ease off behind it.
-    if (e.speed && e.z > 8) {
-      const blocking = (lane: number, from: number, to: number) => s.ents.some((o) => o !== e && !o.done && o.lane === lane && o.kind !== 'coin' && o.z > e.z + from && o.z < e.z + to);
-      if (blocking(e.lane, 0, 9)) {
-        const free = ([e.lane - 1, e.lane + 1] as number[]).filter((l) => l >= -1 && l <= 1 && !blocking(l, -6, 12));
-        if (free.length) e.lane = free[0] as Lane;
-        else {
-          const o = s.ents.find((o) => o !== e && !o.done && o.lane === e.lane && o.kind !== 'coin' && o.z > e.z && o.z < e.z + 9)!;
-          if (e.z > o.z - 7) e.z = Math.max(o.z - 7, e.z - 22 * dt); // brake, don't teleport
-        }
-      }
-    }
-    if (e.speed) {
-      // Hits follow the vehicle you can see: it takes a moment to change lanes.
-      const gap = e.lane - (e.x ??= e.lane);
-      e.x += Math.sign(gap) * Math.min(Math.abs(gap), 2.2 * dt);
-    }
+    e.z -= move - (e.v ?? 0) * dt;
     // Long things stay solid all the way past Kip, so swerving into a bus's side is a crash too.
     const tail = e.kind === 'scooter' ? 0.3 + (e.len ?? 1.2) : 0.7;
     if (e.z > 0.7 || e.z < -tail) continue;
@@ -479,8 +525,8 @@ export function step(s: State, dtRaw: number) {
     }
     // The magnet pulls in coins from every lane.
     const bad = e.kind === 'scooter' || e.kind === 'fee' || e.kind === 'sale';
-    const reach = e.kind === 'coin' && s.boost.magnet > 0 ? 2.5 : bad ? 0.55 : 0.45;
-    if (Math.abs((e.x ?? e.lane) - s.laneX) > reach) continue;
+    const near = e.kind === 'coin' && s.boost.magnet > 0 ? 2.5 : bad ? 0.55 : 0.45;
+    if (Math.abs((e.x ?? e.lane) - s.laneX) > near) continue;
     if (bad && s.leap) continue; // sailing over the gap
     switch (e.kind) {
       case 'coin':

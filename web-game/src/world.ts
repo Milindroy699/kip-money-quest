@@ -11,7 +11,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 import { KIP3D, Kip3D } from './kip3d';
-import { type Ent, JUMP_TIME, LEAP_TIME, jumpHeight, jumpNeed, LANE_W, SPOTS, type State, VEHICLES, JUMPABLE, STUN } from './game';
+import { type Ent, JUMP_TIME, LEAP_TIME, jumpHeight, jumpNeed, LANE_W, SPOTS, type State, VEHICLES, JUMPABLE, STOP_LINE, STUN } from './game';
 import { hasModel, model, vehicle, MODEL_HEIGHT, type ModelName } from './models';
 import { buildLandmark, PAIRS, DISTRICT_LEN, DISTRICTS, districtGate, sign, standee, type LandmarkKind, type PropArt } from './landmarks';
 import { bake } from './bake';
@@ -2124,6 +2124,18 @@ export class World {
     return g;
   }
 
+  private brakeGeo = new THREE.PlaneGeometry(0.44, 0.44);
+  private brakeMat = new THREE.MeshBasicMaterial({
+    map: canvasTexture(64, 64, (g) => {
+      const r = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+      r.addColorStop(0, 'rgba(255,120,90,1)');
+      r.addColorStop(0.25, 'rgba(255,40,30,0.95)');
+      r.addColorStop(1, 'rgba(255,20,20,0)');
+      g.fillStyle = r;
+      g.fillRect(0, 0, 64, 64);
+    }),
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
   private contactMat?: THREE.MeshBasicMaterial;
   /** The soft dark patch right under a thing that plants it on the ground (the sun's shadow falls to one side). */
   private contact(w: number, len: number, z: number): THREE.Mesh {
@@ -2304,6 +2316,12 @@ export class World {
           const board = sign('EMERGENCY FUND JUMP', '#b8452c', '#fff4dc', ROAD_W + 1.2, 2, { sub: `SAVE ₹${label} THIS STAGE TO CLEAR IT` });
           board.position.set(0, 6.6, 7);
           g.add(board);
+          // The line traffic waits at.
+          const line = new THREE.Mesh(new THREE.PlaneGeometry(LANE_W * 3, 0.38, 12, 1), new THREE.MeshStandardMaterial({ color: 0xf4efe2, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+          line.rotation.x = -Math.PI / 2;
+          line.position.set(0, 0.04, STOP_LINE - 0.45);
+          line.userData.noShadow = true;
+          g.add(line);
           g.userData.gap = true;
           break;
         }
@@ -2378,6 +2396,18 @@ export class World {
           const len = new THREE.Box3().setFromObject(v).getSize(new THREE.Vector3()).z;
           v.position.z = -len / 2 + 0.6;
           g.add(v);
+          // Brake lights: a soft red glow at each back corner while it slows or waits.
+          const wide = new THREE.Box3().setFromObject(v).getSize(new THREE.Vector3()).x;
+          const lights = new THREE.Group();
+          lights.name = 'brake';
+          for (const sx of vn === 'rider' || vn === 'rider_xmas' || vn === 'moto' ? [0] : [-1, 1]) {
+            const l = new THREE.Mesh(this.brakeGeo, this.brakeMat);
+            l.position.set(sx * wide * 0.36, vn === 'bus' ? 0.95 : 0.78, 0.68);
+            l.userData.noShadow = true;
+            lights.add(l);
+          }
+          lights.visible = false;
+          g.add(lights);
           g.add(this.contact(vn === 'bus' ? 2.7 : vn === 'taxi' || vn === 'car' ? 2.2 : vn === 'auto' ? 1.8 : 1, len * 1.12, v.position.z));
           break;
         }
@@ -2441,12 +2471,23 @@ export class World {
       : { o, v: new THREE.Vector3(side * 8.5, 2.4, -17), spin: new THREE.Vector3(0, -side * 0.75, -side * 0.12), g: 16, life: 1.25 });
   }
   private flying(dt: number, move: number) {
+    let edge: number | null = null; // where the road ends, if a gap is in view
+    if (this.flung.length) for (const o of this.ents.values()) if (o.userData.kind === 'chasm') edge = Math.max(edge ?? -Infinity, o.position.z + move);
     for (const f of this.flung) {
       f.life -= dt;
       f.v.y -= f.g * dt;
       f.o.position.addScaledVector(f.v, dt);
       f.o.position.z += move;
-      if (f.o.position.y < 0) {
+      // Near the gap: a vehicle skids to a halt at the edge; small things that fly over it drop in.
+      const nose = f.o.position.z - (f.o.userData.half ?? 0.5) * 2 + 0.6;
+      if (edge !== null && f.o.userData.kind === 'scooter' && f.g < 20 && f.o.position.z > edge && nose < edge + 0.6) {
+        f.o.position.z += edge + 0.6 - nose;
+        f.v.z = 0;
+        f.v.x *= Math.exp(-6 * dt);
+        f.spin.y *= Math.exp(-6 * dt);
+      }
+      const over = edge !== null && f.o.position.z < edge && f.o.position.z > edge - 11;
+      if (f.o.position.y < 0 && !over) {
         f.o.position.y = 0;
         f.v.y = Math.abs(f.v.y) * 0.35;
       }
@@ -2670,7 +2711,17 @@ export class World {
         const sameLane = Math.abs((e.x ?? e.lane) - s.laneX) < 0.6;
         o.visible = sameLane ? e.z > -1.2 : e.z + o.userData.half > -6.6;
       } else o.position.set(e.lane * LANE_W, 0, -e.z);
-      (o.userData.anim as ((t: number, o: THREE.Object3D) => void) | undefined)?.(t, o);
+      if (e.kind === 'scooter') {
+        // Legs, wheels and rolling logs go only as fast as the thing itself: they stop when it stops.
+        o.userData.clock = ((o.userData.clock as number) ?? t) + dt * (e.speed ? (e.v ?? e.speed) / e.speed : 1);
+        const lights = o.getObjectByName('brake');
+        if (lights) {
+          lights.visible = (e.brake ?? 0) > 0.4;
+          // The nose dips under braking and settles back level once stopped.
+          o.rotation.x = -0.022 * (e.brake ?? 0) * Math.min(1, (e.v ?? 0) / 3);
+        }
+      }
+      (o.userData.anim as ((t: number, o: THREE.Object3D) => void) | undefined)?.(e.kind === 'scooter' ? (o.userData.clock as number) : t, o);
       if (e.kind === 'coin') {
         const spin = o.getObjectByName('spin')!;
         spin.rotation.z = t * 4 + e.id;
