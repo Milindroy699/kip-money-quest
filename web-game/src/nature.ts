@@ -143,7 +143,7 @@ export type Layer = {
 };
 
 type Inst = { x: number; z: number; y: number; s: number; yaw: number; flip: number; band: Band; layer: Layer; sp: Species; slot: number; base: number };
-type Species = { meshes: THREE.InstancedMesh[]; imp: boolean; height: number; cap: number; used: number };
+type Species = { meshes: THREE.InstancedMesh[]; imp: boolean; height: number; /** Radius of its footprint (model units). */ reach: number; cap: number; used: number };
 
 export type Block = { z0: number; z1: number; side: number; reach: number };
 
@@ -201,7 +201,7 @@ export class Scatter {
       if (L.sway) sway(mat, v.size.y, L.sway);
       return new THREE.InstancedMesh(p.geo, mat, 1);
     });
-    return { meshes, imp: false, height: L.byLength ? Math.max(v.size.x, v.size.z) : v.size.y, cap: 0, used: 0 };
+    return { meshes, imp: false, height: L.byLength ? Math.max(v.size.x, v.size.z) : v.size.y, reach: Math.hypot(v.size.x, v.size.z) / 2, cap: 0, used: 0 };
   }
 
   private impSpecies(im: { tex: THREE.Texture; aspect: number }, L: Layer): Species {
@@ -209,7 +209,7 @@ export class Scatter {
     geo.translate(0, 0.5, 0);
     const mat = new THREE.MeshBasicMaterial({ map: im.tex, alphaTest: 0.42, side: THREE.DoubleSide, color: new THREE.Color(L.tint ?? 1, L.tint ?? 1, L.tint ?? 1) });
     litTree(mat);
-    return { meshes: [new THREE.InstancedMesh(geo, mat, 1)], imp: true, height: 1, cap: 0, used: 0 };
+    return { meshes: [new THREE.InstancedMesh(geo, mat, 1)], imp: true, height: 1, reach: 0, cap: 0, used: 0 };
   }
 
   /** New spot (and look) for an instance; `ahead` puts it at the far end of the strip. */
@@ -220,6 +220,13 @@ export class Scatter {
     if (ahead) i.z -= LEN;
     const h = rand(L.h[0], L.h[1]);
     i.s = h / i.sp.height;
+    // Whatever way it's turned, it stays off the lanes (which end 4.4 m out): move it further away,
+    // or shrink it where there's no room to move (the strip between trail and river).
+    const reach = i.sp.reach * i.s, room = Math.abs(i.x) - 4.6;
+    if (reach > room) {
+      if (i.band.x1 - i.band.x0 < 3) i.s *= Math.max(0.15, room / reach);
+      else i.x = i.band.side * (4.6 + reach);
+    }
     i.y = -(L.sink ?? 0) * h;
     i.yaw = rand(0, Math.PI * 2);
     i.flip = Math.random() < 0.5 ? -1 : 1;
@@ -304,7 +311,7 @@ export function natureLayers(world: Wild, rw: number, river: { x0: number; w: nu
     { models: ['wild_rooibos_bush'], count: 30, bands: B(0.8, 16), h: [0.5, 1.2], sink: 0.05, tint: 2.2, sway: 0.06 },
     { models: ['dry_branches_medium_01'], count: 16, bands: B(0.6, 8), h: [0.25, 0.5], sink: 0.1, tint: 1.6 },
     { models: ['moon_rock_02', 'moon_rock_04'], count: 34, bands: B(0.6, 10), h: [0.2, 0.7], shadow: true, sink: 0.2 },
-    { models: ['wooden_crate_01'], count: 8, bands: B(1.2, 5), h: [0.6, 0.9], shadow: true },
+    { models: ['wooden_crate_01'], count: 8, bands: B(1.2, 5), h: [1.4, 2.1], byLength: true, shadow: true },
   ];
 }
 
@@ -350,27 +357,43 @@ export function natureObstacle(world: Wild, vehicle: string): { obj: THREE.Group
     const phase = Math.random() * 6;
     return { obj: holder, anim: (t: number) => void (spin.rotation.x = -(t + phase) * speed) };
   };
+  // Every obstacle fits its own lane (2.4 m) and is as round as the scans allow, so it looks as
+  // solid as it is: nothing spills into a lane you can run through.
+  const rock = (names: string[], tall: number, wide: number) => {
+    const all = names.flatMap((n) => (NATURE!.models[n] ?? []).map((v, i) => ({ n, i, s: v.size })));
+    if (!all.length) return null;
+    const lop = (s: THREE.Vector3) => Math.max(s.x, s.y, s.z) / Math.min(s.x, s.y, s.z);
+    all.sort((a, b) => lop(a.s) - lop(b.s));
+    const c = all[(Math.random() * Math.min(3, all.length)) | 0];
+    const p = piece(c.n, c.i, 1)!;
+    p.scale.set(wide / c.s.x, tall / c.s.y, Math.min(tall * 1.1, wide * 1.2) / c.s.z);
+    return p;
+  };
   if (world === 'forest') {
     if (vehicle === 'taxi' || vehicle === 'rider') {
-      const log = piece(Math.random() < 0.5 ? 'dead_tree_trunk' : 'dead_tree_trunk_02', 0, 2.6, true);
+      const log = piece('dead_tree_trunk_02', 0, 2.25, true) ?? piece('dead_tree_trunk', 0, 2.25, true);
       if (!log) return null;
-      // Lay it across the lane (its long side along x).
+      // Lay it across the lane (its long side along x), never thinner than a proper log.
       const b = new THREE.Box3().setFromObject(log).getSize(new THREE.Vector3());
-      return roll(log, 3.2, b.x >= b.z);
+      const along = b.x >= b.z, thick = Math.max(1, 0.72 / Math.min(b.y, along ? b.z : b.x));
+      log.scale.y *= thick;
+      if (along) log.scale.z *= thick;
+      else log.scale.x *= thick;
+      return roll(log, 3.2, along);
     }
-    if (vehicle === 'car') return roll(piece('rock_moss_set_01', (Math.random() * 6) | 0, 0.85), 2.2);
-    return roll(piece('rock_moss_set_02', (Math.random() * 7) | 0, vehicle === 'bus' ? 3.1 : 2.3), vehicle === 'bus' ? 0.8 : 1.3);
+    if (vehicle === 'car') return roll(rock(['rock_moss_set_01', 'rock_moss_set_02'], 0.9, 1.5), 2.2);
+    return roll(rock(['rock_moss_set_02', 'rock_moss_set_01'], vehicle === 'bus' ? 2.9 : 2.3, 2.3), vehicle === 'bus' ? 0.8 : 1.3);
   }
   if (vehicle === 'taxi' || vehicle === 'rider') return null; // tumbleweeds stay as they are
-  if (vehicle === 'car') return roll(piece(Math.random() < 0.5 ? 'moon_rock_02' : 'moon_rock_04', 0, 0.85), 2.4);
-  return roll(piece(vehicle === 'bus' ? 'namaqualand_boulder_02' : 'namaqualand_boulder_04', 0, vehicle === 'bus' ? 3.1 : 2.3), vehicle === 'bus' ? 0.7 : 1.1);
+  if (vehicle === 'car') return roll(rock(['moon_rock_02', 'moon_rock_04'], 0.9, 1.5), 2.4);
+  return roll(rock(['namaqualand_boulder_04', 'namaqualand_boulder_02', 'moon_rock_02', 'moon_rock_04'], vehicle === 'bus' ? 2.9 : 2.3, 2.3), vehicle === 'bus' ? 0.7 : 1.1);
 }
 
 /** Over-the-trail crossings: a fallen trunk on mossy rocks (forest), stacked boulders (desert). */
 export function natureCrossing(world: Wild, roadW: number): { obj: THREE.Group; len: number; side: number } | null {
   if (!NATURE) return null;
   const g = new THREE.Group();
-  const half = roadW / 2 + 3.2;
+  const half = roadW / 2 + 5; // clear of the outside lanes
   let top = 0;
   for (const sx of [-1, 1]) {
     const names = world === 'forest' ? ['rock_moss_set_02', 'rock_moss_set_01'] : ['namaqualand_boulder_04', 'namaqualand_boulder_02'];
@@ -425,6 +448,9 @@ export function naturePost(world: Wild, h: number): THREE.Group | null {
     b.position.y = y;
     b.rotation.y = i * 2.1;
     b.scale.multiplyScalar(1 - i * 0.12);
+    const s = new THREE.Box3().setFromObject(b).getSize(new THREE.Vector3()), k = Math.min(1, 2.5 / Math.max(s.x, s.z));
+    b.scale.x *= k; // a slim stack: it must not lean into the outside lane
+    b.scale.z *= k;
     g.add(b);
     y = new THREE.Box3().setFromObject(g).max.y - 0.35;
   }

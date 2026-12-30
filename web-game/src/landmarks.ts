@@ -147,14 +147,21 @@ export function buildLandmark(kind: LandmarkKind, side: number): { group: THREE.
     o.rotation.y = rot;
     return o;
   };
+  /** A big sign standing on two clay posts at the pavement, so it's always held up by something. */
+  const posted = (s: THREE.Object3D, w: number, y: number) => {
+    for (const z of [-1, 1]) {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, y, 10), clay(0x4a4350));
+      put(p, face * 4 - face * 0.14, y / 2, z * (w / 2 - 0.7));
+    }
+    return put(facing(s), face * 4, y, 0);
+  };
   let animate: ((t: number) => void) | undefined;
   let length = 12;
 
   switch (kind) {
     case 'casino': {
       put(model('casino', side < 0 ? 0.5 : -0.5) ?? standee('casino', side), -face * 3, 0, 0);
-      const s = facing(sign('CASINO', '#1a0b33', '#ff6ad5', 7, 1.8, { glow: '#ff2bd6', sub: 'WIN BIG!* (*you won’t)' }));
-      put(s, face * 4, 15.2, 0);
+      const s = posted(sign('CASINO', '#1a0b33', '#ff6ad5', 7, 1.8, { glow: '#ff2bd6', sub: 'WIN BIG!* (*you won’t)' }), 7, 8.2);
       animate = (t) => (s.visible = Math.floor(t * 4) % 5 !== 0);
       length = 18;
       break;
@@ -168,13 +175,13 @@ export function buildLandmark(kind: LandmarkKind, side: number): { group: THREE.
     }
     case 'mall': {
       put(standee('mall', side), -face * 3, 0, 0);
-      put(facing(sign('MEGA SALE MALL', '#e23c3c', '#ffffff', 9, 1.5, { glow: '#ffffff', sub: 'BUY NOW, PAY LATER' })), face * 4, 18, 0);
+      posted(sign('MEGA SALE MALL', '#e23c3c', '#ffffff', 9, 1.5, { glow: '#ffffff', sub: 'BUY NOW, PAY LATER' }), 9, 7.6);
       length = 22;
       break;
     }
     case 'bank': {
       put(model('bank', side < 0 ? 0.5 : -0.5) ?? standee('bank', side), -face * 3, 0, 0);
-      put(facing(sign('BANK', '#154b53', '#fff4dc', 6, 1.5, { sub: 'SAFE · INSURED · INTEREST' })), face * 4, 18.2, 0);
+      posted(sign('BANK', '#154b53', '#fff4dc', 6, 1.5, { sub: 'SAFE · INSURED · INTEREST' }), 6, 7);
       length = 20;
       break;
     }
@@ -194,7 +201,7 @@ export function buildLandmark(kind: LandmarkKind, side: number): { group: THREE.
     }
     case 'exchange': {
       put(standee('exchange', side), -face * 3, 0, 0);
-      put(facing(sign('STOCK EXCHANGE', '#0f2740', '#ffffff', 9, 1.6, { sub: 'OWN A SLICE OF REAL COMPANIES' })), face * 4, 6, 0);
+      posted(sign('STOCK EXCHANGE', '#0f2740', '#ffffff', 9, 1.6, { sub: 'OWN A SLICE OF REAL COMPANIES' }), 9, 6);
       length = 18;
       break;
     }

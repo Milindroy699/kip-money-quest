@@ -60,8 +60,8 @@ await Promise.all([
 const world = new World(canvas);
 // Desert: the sandworm's rumble, and a one-time nudge the first time a player sees it.
 world.onWorm = (d) => {
-  music.rumble(1 - d / 140);
-  if (game && !game.over) nudge('worm', '🪱 A sandworm! Like inflation, it moves unseen under the surface.');
+  music.rumble(1 - d / 210);
+  if (game && !game.over) nudge('worm', '🪱 The Creeper! Like inflation, it moves unseen under the surface.');
 };
 (window as unknown as { __world: World }).__world = world; // for perf checks in devtools
 // Compile every shader and upload every texture up front (and again once late models arrive),
@@ -126,7 +126,7 @@ function nearMisses(g: State) {
     const prev = lastZ.get(e.id);
     lastZ.set(e.id, e.z);
     if (prev === undefined || !(prev > 0.4 && e.z <= 0.4)) continue;
-    const dl = Math.abs(e.lane - g.laneX);
+    const dl = Math.abs((e.x ?? e.lane) - g.laneX);
     if (dl > 0.55 && dl < 1.45) {
       music.whoosh(Math.sign(e.lane - g.laneX) * 0.7);
       world.nudge(0.12);
@@ -387,6 +387,7 @@ function begin() {
 
 function start() {
   attract = null;
+  endT = 0;
   track('run_start', { seed });
   world.clear();
   let firstTime = true;
@@ -466,7 +467,36 @@ function moneyReport(s: State) {
     : `<p class="mr-empty">Nothing leaked. Spotless run!</p>`;
 }
 
+/** The run just ended: seconds of ending still to play out before the results (0 = none). */
+let endT = 0;
+let endLen = 0;
+function ending(s: State, secs: number) {
+  endT = endLen = secs;
+  music.stop();
+  lessonT = 0;
+  lessonEl.classList.add('hidden');
+  hintEl.classList.add('hidden');
+  $('jump-warn').classList.add('hidden');
+  $('danger').classList.add('hidden');
+  if (s.outcome === 'fell') {
+    play('wrong', 0.9);
+    toast('NOT ENOUGH SAVED!', '#e23c3c');
+    window.setTimeout(() => play('hit', 0.9), 1750);
+  } else {
+    ouch(0.9);
+    play('hit', 0.9);
+  }
+  navigator.vibrate?.([60, 40, 120]);
+}
+/** A red pulse round the edge of the screen. */
+const ouchEl = document.createElement('div');
+ouchEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;opacity:0;z-index:4;background:radial-gradient(ellipse at center,transparent 52%,rgba(214,36,36,.62) 100%)';
+document.body.append(ouchEl);
+function ouch(k: number) {
+  ouchEl.animate([{ opacity: k }, { opacity: 0 }], { duration: 520, easing: 'ease-out' });
+}
 function finish(s: State) {
+  endT = 0;
   music.stop();
   lessonT = 0;
   lessonEl.classList.add('hidden');
@@ -571,6 +601,7 @@ function handleEvents(s: State) {
       case 'sale':
         play('hit', 0.8);
         world.hurt();
+        ouch(0.8);
         toast(`IMPULSE BUY −₹${e.amount}`, '#e23c3c');
         lesson('sale');
         navigator.vibrate?.(80);
@@ -578,13 +609,15 @@ function handleEvents(s: State) {
       case 'scooter':
         play('hit', 0.8);
         world.hurt();
+        ouch(1);
         toast(`CRASH! −₹${e.amount}`, '#e23c3c');
-        nudge('crash', WORLD === 'forest' ? '🐗 Bumps cost coins. Swerve, or swipe ↑ to hop over logs and boars.' : WORLD === 'desert' ? '🌵 Bumps cost coins. Swerve, or swipe ↑ to hop tumbleweeds and tortoises.' : '🛵 Crashes cost coins. Swerve, or swipe ↑ to hop over bikes and cars.');
+        nudge('crash', WORLD === 'forest' ? '🐗 Bumps cost coins. Swerve, or swipe ↑ to hop over logs and boars.' : WORLD === 'desert' ? '🌵 Bumps cost coins and speed. Swerve, or swipe ↑ to hop tumbleweeds and small rocks.' : '🛵 Crashes cost coins. Swerve, or swipe ↑ to hop over bikes and cars.');
         navigator.vibrate?.(80);
         break;
       case 'fee':
         play('wrong', 0.8);
         world.hurt();
+        ouch(0.6);
         toast(`FEE −₹${e.amount}`, '#e23c3c');
         lesson('fee');
         navigator.vibrate?.(50);
@@ -624,8 +657,7 @@ function handleEvents(s: State) {
         break;
       }
       case 'fell':
-        play('melt', 0.9);
-        finish(s);
+        ending(s, 2.3);
         break;
       case 'booster': {
         play('correct', 0.8);
@@ -651,6 +683,8 @@ function handleEvents(s: State) {
         play('correct', 0.35);
         break;
       case 'caught':
+        ending(s, 1.6);
+        break;
       case 'finished':
         finish(s);
         break;
@@ -1270,7 +1304,20 @@ function frame(now: number) {
     setStyle('jm-melt', 'bottom', `${(Math.max(0, prog - (game.gap * 0.35 + 0.02)) * 100).toFixed(1)}%`);
     music.intensity = Math.min(1, (1 - game.gap) * 0.9 + prog * 0.35);
   } else if (game) {
-    world.update(game, 0, t, dt);
+    $('jump-warn').classList.add('hidden');
+    $('danger').classList.add('hidden');
+    let move = 0;
+    if (endT > 0) {
+      // Fell: momentum carries Kip out over the gap before he drops.
+      const q = endLen - endT;
+      if (game.outcome === 'fell' && q < 0.6) {
+        move = 9 * (1 - q / 0.6) * 1.9 * dt;
+        for (const e of game.ents) e.z -= move;
+      }
+      endT -= dt;
+      if (endT <= 0) finish(game);
+    }
+    world.update(game, move, t, dt);
   } else {
     // Attract mode: behind the menus, Kip plays the real game on autopilot.
     if (!attract || attract.over) {

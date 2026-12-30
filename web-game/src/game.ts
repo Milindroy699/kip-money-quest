@@ -17,6 +17,12 @@ export interface Ent {
   done: boolean;
   /** Traffic drives the same way as you, a little slower, so you catch it up. */
   speed?: number;
+  /** Where it is across the road right now, in lanes (traffic glides between lanes; hits use this, not `lane`). */
+  x?: number;
+  /** How far it reaches ahead of its back end (metres), measured from its model. */
+  len?: number;
+  /** Kip is already jumping over it. */
+  hopped?: boolean;
   /** A visual variant (colour etc.). */
   variant: number;
   /** INVEST gates: which investment this gate is. */
@@ -133,6 +139,8 @@ export interface State {
   rng: () => number;
   /** Seconds of hurt flash left (for the renderer). */
   hurtT: number;
+  /** Seconds of stumble left after a hit: Kip loses his speed, then finds his feet. */
+  stunT: number;
   /** The current jump is the big Emergency Fund leap. */
   leap: boolean;
   /** Booster time left, in seconds (shield: > 0 while held). */
@@ -199,6 +207,7 @@ export function createGame(seed: number, walkthrough = false): State {
     invested: {},
     lost: { fee: 0, sale: 0, scooter: 0, fno: 0 },
     hurtT: 0,
+    stunT: 0,
     leap: false,
     boost: { magnet: 0, shield: 0, sip: 0 },
     autoBankT: 0,
@@ -327,6 +336,9 @@ function spawnRow(s: State) {
   s.nextRowAt += 12 + r() * 6 - progress * 4;
 }
 
+/** How long a stumble lasts (s). */
+export const STUN = 0.75;
+
 function hit(s: State, kind: 'sale' | 'scooter' | 'fee') {
   if (s.boost.shield > 0) {
     s.boost.shield = 0;
@@ -342,7 +354,9 @@ function hit(s: State, kind: 'sale' | 'scooter' | 'fee') {
   s.gap -= kind === 'fee' ? 0.1 : 0.17;
   s.hits++;
   s.streak = 0;
-  s.hurtT = 0.5;
+  s.hurtT = 0.6;
+  s.stunT = kind === 'fee' ? STUN * 0.6 : STUN;
+  s.burstT = 0; // a crash ends a boost
   s.events.push({ kind, amount: Math.round(taken) });
 }
 
@@ -359,6 +373,12 @@ export function step(s: State, dtRaw: number) {
   const progress = difficulty(s);
   s.burstT = Math.max(0, s.burstT - dt);
   s.speed = 16 + 16 * progress + (s.burstT > 0 ? 12 : 0);
+  if (s.stunT > 0) {
+    // Stopped dead by the bump, then back up to speed.
+    const k = 1 - s.stunT / STUN;
+    s.speed *= 0.1 + 0.9 * k * k;
+    s.stunT = Math.max(0, s.stunT - dt);
+  }
   if (s.burstT > 0) s.gap += 0.05 * dt;
   const move = s.speed * dt;
   s.distance += move;
@@ -426,11 +446,18 @@ export function step(s: State, dtRaw: number) {
         if (free.length) e.lane = free[0] as Lane;
         else {
           const o = s.ents.find((o) => o !== e && !o.done && o.lane === e.lane && o.kind !== 'coin' && o.z > e.z && o.z < e.z + 9)!;
-          e.z = Math.min(e.z, o.z - 7);
+          if (e.z > o.z - 7) e.z = Math.max(o.z - 7, e.z - 22 * dt); // brake, don't teleport
         }
       }
     }
-    if (e.z > 0.7 || e.z < -0.7) continue;
+    if (e.speed) {
+      // Hits follow the vehicle you can see: it takes a moment to change lanes.
+      const gap = e.lane - (e.x ??= e.lane);
+      e.x += Math.sign(gap) * Math.min(Math.abs(gap), 2.2 * dt);
+    }
+    // Long things stay solid all the way past Kip, so swerving into a bus's side is a crash too.
+    const tail = e.kind === 'scooter' ? 0.3 + (e.len ?? 1.2) : 0.7;
+    if (e.z > 0.7 || e.z < -tail) continue;
     if (e.kind === 'chasm') {
       e.done = true;
       const need = jumpNeed(s.level);
@@ -451,8 +478,10 @@ export function step(s: State, dtRaw: number) {
       continue;
     }
     // The magnet pulls in coins from every lane.
-    const reach = e.kind === 'coin' && s.boost.magnet > 0 ? 2.5 : 0.45;
-    if (Math.abs(e.lane - s.laneX) > reach) continue;
+    const bad = e.kind === 'scooter' || e.kind === 'fee' || e.kind === 'sale';
+    const reach = e.kind === 'coin' && s.boost.magnet > 0 ? 2.5 : bad ? 0.55 : 0.45;
+    if (Math.abs((e.x ?? e.lane) - s.laneX) > reach) continue;
+    if (bad && s.leap) continue; // sailing over the gap
     switch (e.kind) {
       case 'coin':
         e.done = true;
@@ -508,7 +537,8 @@ export function step(s: State, dtRaw: number) {
         break;
       case 'scooter':
         // Small vehicles can be jumped; buses and autos have to be dodged.
-        if (airborne && JUMPABLE.has(VEHICLES[e.variant % VEHICLES.length])) break;
+        if (airborne && JUMPABLE.has(VEHICLES[e.variant % VEHICLES.length])) e.hopped = true;
+        if (e.hopped) break;
         e.done = true;
         hit(s, 'scooter');
         break;

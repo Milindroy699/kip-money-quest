@@ -28,12 +28,6 @@
   "match": 1,
   "fwd": 3.14159
  },
- "bike": {
-  "yaw": 0.698,
-  "pitch": 0,
-  "match": 0.76,
-  "fwd": -1.570795
- },
  "rider": {
   "yaw": 5.585,
   "pitch": 0,
@@ -190,5 +184,11 @@
   "yaw": 0,
   "pitch": 0,
   "match": 1
+ },
+ "moto": {
+  "yaw": 5.585,
+  "pitch": 0,
+  "match": 1,
+  "fwd": 3.14159
  }
 }

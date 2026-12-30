@@ -11,7 +11,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 import { KIP3D, Kip3D } from './kip3d';
-import { type Ent, JUMP_TIME, LEAP_TIME, jumpHeight, jumpNeed, LANE_W, SPOTS, type State, VEHICLES } from './game';
+import { type Ent, JUMP_TIME, LEAP_TIME, jumpHeight, jumpNeed, LANE_W, SPOTS, type State, VEHICLES, JUMPABLE, STUN } from './game';
 import { hasModel, model, vehicle, MODEL_HEIGHT, type ModelName } from './models';
 import { buildLandmark, PAIRS, DISTRICT_LEN, DISTRICTS, districtGate, sign, standee, type LandmarkKind, type PropArt } from './landmarks';
 import { bake } from './bake';
@@ -22,6 +22,7 @@ import * as B from './biomes';
 import { adoptCacti, adoptJungle, NATURE, natureCrossing, natureLayers, natureObstacle, naturePost, Scatter, type Block, type Wild } from './nature';
 import * as R from './realism';
 import * as T from './temple';
+import { Burrower } from './worm';
 import { PAL, WORLD, WORLD_DISTRICTS } from './theme';
 
 const FOG = PAL.fog;
@@ -213,7 +214,7 @@ function prepare(o: THREE.Object3D) {
   o.traverse((c) => {
     const mesh = c as THREE.Mesh;
     if (!mesh.material) return;
-    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (!(m instanceof THREE.ShaderMaterial) && !(m instanceof THREE.SpriteMaterial) && !(m instanceof THREE.PointsMaterial)) curve(m);
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) if (!(m instanceof THREE.ShaderMaterial) && !(m instanceof THREE.SpriteMaterial) && (!(m instanceof THREE.PointsMaterial) || m.userData.patch)) curve(m);
     if ((c as THREE.Mesh).isMesh && !c.userData.noShadow) {
       c.castShadow = true;
       c.receiveShadow = true;
@@ -588,7 +589,7 @@ export class World {
   private roadTile = 10;
   private sideTile = 4;
   private flies?: ReturnType<typeof fireflies>;
-  private worm?: B.Sandworm;
+  private worm?: Burrower;
   /** Called when the sandworm breaks the surface (distance in metres), for sound and a nudge. */
   onWorm?: (distance: number) => void;
   private fnoGlow?: THREE.MeshBasicMaterial;
@@ -1046,9 +1047,9 @@ export class World {
       s.add(this.flies.points);
     }
     if (DESERT) {
-      this.worm = new B.Sandworm(dot);
+      this.worm = new Burrower();
       this.worm.onBreach = (d) => {
-        if (d < 110) this.nudge(0.12);
+        if (d < 170) this.nudge(0.14);
         this.onWorm?.(d);
       };
       s.add(this.worm.group);
@@ -1746,9 +1747,9 @@ export class World {
     // Active ragdoll (lite): a hit knocks Kip back and off balance; springs pull him upright.
     const hurt = s.hurtT > 0.15;
     if (hurt && !m.wasHurt) {
-      m.leanV += (Math.random() < 0.5 ? -1 : 1) * 9;
-      m.sqV -= 2.4;
-      m.knockV += 6;
+      m.leanV += (Math.random() < 0.5 ? -1 : 1) * 15;
+      m.sqV -= 3.4;
+      m.knockV += 15;
     }
     m.wasHurt = hurt;
     [m.knock, m.knockV] = spring(m.knock, m.knockV, 0, 60, 9);
@@ -1757,8 +1758,9 @@ export class World {
     const sx = 1 / Math.sqrt(Math.max(0.5, sy)); // keep the volume: squash widens, stretch thins
     return {
       x: sway,
-      y: bob + Math.min(0, m.sq) * 0.35,
-      z: m.knock * 0.4,
+      // Bumped off his feet, then he stumbles back into his stride.
+      y: bob + Math.min(0, m.sq) * 0.35 + (s.stunT > 0 ? 0.55 * Math.sin(Math.PI * Math.min(1, (STUN - s.stunT) / 0.36)) : 0),
+      z: m.knock * 0.75,
       roll: m.lean + hipRoll,
       sx: sx * (1 + fwd * 0.3),
       sy,
@@ -2122,14 +2124,41 @@ export class World {
     return g;
   }
 
+  private contactMat?: THREE.MeshBasicMaterial;
+  /** The soft dark patch right under a thing that plants it on the ground (the sun's shadow falls to one side). */
+  private contact(w: number, len: number, z: number): THREE.Mesh {
+    this.contactMat ??= new THREE.MeshBasicMaterial({
+      map: canvasTexture(64, 64, (g) => {
+        const r = g.createRadialGradient(32, 32, 6, 32, 32, 32);
+        r.addColorStop(0, 'rgba(22,14,26,0.72)');
+        r.addColorStop(0.6, 'rgba(22,14,26,0.5)');
+        r.addColorStop(1, 'rgba(22,14,26,0)');
+        g.fillStyle = r;
+        g.fillRect(0, 0, 64, 64);
+      }),
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6,
+    });
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, len, 1, 8), this.contactMat); // rows, so it follows the hills
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(0, 0.05, z);
+    m.userData.noShadow = true;
+    m.renderOrder = -1;
+    return m;
+  }
+
   private make(kind: Ent['kind'], variant: number, label = ''): THREE.Object3D {
-    const pool = (this.pools[kind] ??= []);
-    const reused = kind === 'chasm' || kind === 'scooter' || kind === 'gate' ? undefined : pool.pop(); // gates differ by investment kind
+    // Reuse like for like: building one mid-run (new shapes and textures to upload) is a visible hitch.
+    const key = kind === 'scooter' ? `scooter${VEHICLES[variant % VEHICLES.length]}${variant % VEHICLES.length === 4 ? 'b' : ''}` : kind === 'gate' || kind === 'chasm' ? kind + label : kind;
+    const pool = (this.pools[key] ??= []);
+    const reused = pool.pop();
     if (reused) {
       reused.visible = true;
+      reused.rotation.set(0, 0, 0);
+      reused.userData.placed = false;
       return reused;
     }
     const g = new THREE.Group();
+    g.userData.pool = key;
     switch (kind) {
       case 'coin': {
         if (XMAS && variant % 4 === 0 && hasModel('gifts')) {
@@ -2327,21 +2356,29 @@ export class World {
           const vn = VEHICLES[variant % VEHICLES.length];
           const th = natureObstacle(WORLD as Wild, vn) ?? B.laneThing(WORLD as 'forest' | 'desert', vn);
           const box = new THREE.Box3().setFromObject(th.obj);
+          const wide = Math.max(box.max.x, -box.min.x) * 2;
+          if (wide > 2.4) {
+            th.obj.scale.multiplyScalar(2.4 / wide); // stays inside its own lane
+            box.setFromObject(th.obj);
+          }
           th.obj.position.z = 0.6 - box.max.z; // collision point at the back, like the vehicles
           g.add(th.obj);
+          g.add(this.contact((box.max.x - box.min.x) * 1.15, (box.max.z - box.min.z) * 1.25 + 0.3, 0.6 - (box.max.z - box.min.z) / 2));
           if (th.anim) g.userData.anim = th.anim;
           break;
         }
         // Traffic: painted 3D vehicles driving the same way, slower than Kip.
         // Seen from behind as you catch them up (the paint is mirrored front-to-back, which reads fine at speed).
         let vn = (TEST_VEHICLE ?? VEHICLES[variant % VEHICLES.length]) as ModelName;
-        if (XMAS && vn === 'rider' && hasModel('rider_xmas')) vn = 'rider_xmas'; // Santa hat + red scarf
+        if (variant % VEHICLES.length === 4 && hasModel('moto')) vn = 'moto'; // motorbikes among the scooters
+        else if (XMAS && vn === 'rider' && hasModel('rider_xmas')) vn = 'rider_xmas'; // Santa hat + red scarf
         const v = vehicle(vn);
         if (v) {
           // The collision point is the back bumper: long vehicles extend ahead of it.
           const len = new THREE.Box3().setFromObject(v).getSize(new THREE.Vector3()).z;
           v.position.z = -len / 2 + 0.6;
           g.add(v);
+          g.add(this.contact(vn === 'bus' ? 2.7 : vn === 'taxi' || vn === 'car' ? 2.2 : vn === 'auto' ? 1.8 : 1, len * 1.12, v.position.z));
           break;
         }
         if (variant % 2 === 0) {
@@ -2388,7 +2425,132 @@ export class World {
   }
 
   hurt() {
-    this.shake = 0.35;
+    this.shake = 0.5;
+    this.burst(0xffd54a, 9); // coins knocked loose
+    this.burst(0xffffff, 5);
+    this.popT = 0.22;
+  }
+  private popT = 0;
+  /** Things Kip has just crashed into, tumbling or swerving out of the way. */
+  private flung: { o: THREE.Object3D; v: THREE.Vector3; spin: THREE.Vector3; g: number; life: number }[] = [];
+  private fling(o: THREE.Object3D, e: Ent, s: State) {
+    const side = Math.sign(e.lane - s.laneX) || Math.sign(e.lane) || (Math.random() < 0.5 ? -1 : 1);
+    const light = e.kind !== 'scooter' || (!CITY && JUMPABLE.has(VEHICLES[e.variant % VEHICLES.length]));
+    this.flung.push(light
+      ? { o, v: new THREE.Vector3(side * rand(5, 8), rand(6, 8), -rand(9, 13)), spin: new THREE.Vector3(-rand(5, 9), rand(-4, 4), -side * rand(3, 7)), g: 20, life: 1.1 }
+      : { o, v: new THREE.Vector3(side * 8.5, 2.4, -17), spin: new THREE.Vector3(0, -side * 0.75, -side * 0.12), g: 16, life: 1.25 });
+  }
+  private flying(dt: number, move: number) {
+    for (const f of this.flung) {
+      f.life -= dt;
+      f.v.y -= f.g * dt;
+      f.o.position.addScaledVector(f.v, dt);
+      f.o.position.z += move;
+      if (f.o.position.y < 0) {
+        f.o.position.y = 0;
+        f.v.y = Math.abs(f.v.y) * 0.35;
+      }
+      f.o.rotation.x += f.spin.x * dt;
+      f.o.rotation.y += f.spin.y * dt;
+      f.o.rotation.z += f.spin.z * dt;
+      if (f.life <= 0) this.retire(f.o);
+    }
+    this.flung = this.flung.filter((f) => f.life > 0);
+  }
+  /** Out of the scene and back in the pool. */
+  private retire(o: THREE.Object3D) {
+    o.visible = false;
+    this.scene.remove(o);
+    (this.pools[o.userData.pool as string] ??= []).push(o);
+  }
+
+  private lift = 0;
+  private endK = 0;
+  private landed = false;
+  /** How a run ends: a cartoon hang over the gap and a long tumbling drop, or The Melt's gulp. */
+  private endPose(s: State, dt: number): { y: number; roll: number; sx: number; sy: number } | null {
+    if (!s.over || (s.outcome !== 'fell' && s.outcome !== 'caught')) {
+      this.endK = 0;
+      this.landed = false;
+      return null;
+    }
+    this.endK += dt;
+    const k = this.endK, sm = THREE.MathUtils.smoothstep;
+    if (s.outcome === 'caught') {
+      const g = sm(k, 0.45, 1.05);
+      return { y: 0.35 * Math.sin(Math.PI * Math.min(1, k / 0.35)) - g * 0.5, roll: Math.sin(k * 26) * 0.22 * (1 - g), sx: 1 + g * 0.25, sy: Math.max(0.05, 1 - g * 0.9) };
+    }
+    // Off the edge with a hopeful little hop, legs going, nothing underneath... then gravity.
+    const f = Math.max(0, k - 0.85);
+    const y = 0.95 * Math.sin(Math.PI * 0.5 * Math.min(1, k / 0.45)) - 13 * f * f;
+    if (y < -17 && !this.landed) {
+      this.landed = true;
+      this.shake = 0.3;
+    }
+    return { y: Math.max(-19, y), roll: Math.sin(k * 30) * 0.2 * (1 - sm(f, 0, 0.25)) + f * 6.5, sx: 1 + 0.1 * Math.sin(k * 34), sy: 1 + (f > 0 ? 0.12 : -0.1 * Math.sin(k * 34)) };
+  }
+  /** Fell: the camera swings out over the edge and looks down after Kip. Caught: it pushes in. */
+  private endCamera(s: State, kx: number, sh: number) {
+    const k = this.endK, sm = THREE.MathUtils.smoothstep;
+    if (s.outcome === 'fell') {
+      const a = sm(k, 0.35, 1.25);
+      this.melt.sprite.position.y -= a * 6; // it stays behind, up on the road
+      this.melt.sprite.position.z += a * 6;
+      this.camera.position.set(kx * 0.55 + rand(-sh, sh), 2.75 + a * 3.4 + rand(-sh, sh), 6.5 - a * 3.6);
+      this.camera.lookAt(kx * (0.4 + 0.6 * a), 1.2 - a * 9, -10 + a * 8.6);
+      return;
+    }
+    // The Melt rears up from behind and swallows him.
+    const a = sm(k, 0.1, 0.8), size = 2.6 + a * 3.2;
+    this.melt.sprite.position.set(THREE.MathUtils.lerp(this.melt.sprite.position.x, kx, a), -1.4 + a * 0.9 + Math.sin(k * 9) * 0.1, 4.2 - a * 3.4);
+    this.melt.sprite.scale.set(size * 1.595, size * (1 + 0.08 * Math.sin(k * 11)), 1);
+    this.camera.position.set(kx * 0.7 + rand(-sh, sh), 2.75 + a * 0.5 + rand(-sh, sh), 6.5 + a * 1.2);
+    this.camera.lookAt(kx * 0.8, 1.4, -4);
+  }
+  /** Seeing stars: a burst at the moment of impact, then three circling Kip's head while he recovers. */
+  private dizzy: THREE.Sprite[] = [];
+  private pop?: THREE.Sprite;
+  private stars(s: State, kx: number, y: number, t: number, dt: number) {
+    if (!this.pop) {
+      const star = (pts: number, inner: number, fill: string, edge: string) => canvasTexture(128, 128, (g) => {
+        g.beginPath();
+        for (let i = 0; i < pts * 2; i++) {
+          const r = i % 2 ? inner : 58, a = (i / (pts * 2)) * Math.PI * 2 - Math.PI / 2;
+          g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r);
+        }
+        g.closePath();
+        g.fillStyle = fill;
+        g.fill();
+        g.lineWidth = 6;
+        g.lineJoin = 'round';
+        g.strokeStyle = edge;
+        g.stroke();
+      });
+      const sprite = (map: THREE.Texture) => {
+        const p = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, depthTest: false }));
+        p.renderOrder = 6;
+        p.visible = false;
+        this.scene.add(p);
+        this.renderer.initTexture(map);
+        return p;
+      };
+      this.pop = sprite(star(11, 34, '#fff6d8', '#ff9d3c'));
+      const small = star(5, 26, '#ffd54a', '#e08a1e');
+      for (let i = 0; i < 3; i++) this.dizzy.push(sprite(small));
+    }
+    this.popT = Math.max(0, this.popT - dt);
+    const p = 1 - this.popT / 0.22;
+    this.pop.visible = this.popT > 0;
+    this.pop.position.set(kx, y + 1.0, -0.6);
+    this.pop.scale.setScalar(0.7 + 1.5 * Math.sqrt(p));
+    this.pop.material.opacity = 0.95 * (1 - p);
+    this.pop.material.rotation = 0.3;
+    this.dizzy.forEach((d, i) => {
+      const a = t * 9 + (i / 3) * Math.PI * 2;
+      d.visible = s.stunT > 0 && !s.over;
+      d.position.set(kx + Math.cos(a) * 0.62, y + 2.05 + Math.sin(a) * 0.12, Math.sin(a) * 0.4);
+      d.scale.setScalar(0.3 * Math.min(1, s.stunT / 0.2));
+    });
   }
 
   /** A small camera nudge (near misses). */
@@ -2479,7 +2641,14 @@ export class World {
     // Things on the road.
     const live = new Set<number>();
     for (const e of s.ents) {
-      if (e.done && e.kind !== 'gate' && e.kind !== 'chasm') continue;
+      if (e.done && e.kind !== 'gate' && e.kind !== 'chasm') {
+        const hitObj = e.kind === 'scooter' || e.kind === 'fee' || e.kind === 'sale' ? this.ents.get(e.id) : undefined;
+        if (hitObj) {
+          this.ents.delete(e.id);
+          this.fling(hitObj, e, s);
+        }
+        continue;
+      }
       live.add(e.id);
       let o = this.ents.get(e.id);
       if (!o) {
@@ -2492,13 +2661,13 @@ export class World {
       if (e.kind === 'scooter') {
         // Traffic glides between lanes. It stays in view while it's beside and behind Kip, and only
         // hides once its *front* has passed the camera (long vehicles were vanishing mid-pass).
-        const x = e.lane * LANE_W;
-        o.position.set(o.userData.placed ? o.position.x + (x - o.position.x) * Math.min(1, dt * 4) : x, 0, -e.z);
-        o.userData.placed = true;
+        o.position.set((e.x ?? e.lane) * LANE_W, 0, -e.z);
+        // Solid for exactly as long as it looks.
         if (o.userData.half === undefined) o.userData.half = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3()).z / 2;
+        e.len ??= Math.max(0.3, o.userData.half * 2 - 0.9);
         // In Kip's lane (or already crashed into) it would drive through Kip and the camera: hide it
         // just after Kip. In the next lane it stays visible right past him until its nose clears the camera.
-        const sameLane = e.done || Math.abs(e.lane - s.laneX) < 0.6;
+        const sameLane = Math.abs((e.x ?? e.lane) - s.laneX) < 0.6;
         o.visible = sameLane ? e.z > -1.2 : e.z + o.userData.half > -6.6;
       } else o.position.set(e.lane * LANE_W, 0, -e.z);
       (o.userData.anim as ((t: number, o: THREE.Object3D) => void) | undefined)?.(t, o);
@@ -2522,22 +2691,35 @@ export class World {
     }
     for (const [id, o] of this.ents) {
       if (live.has(id)) continue;
-      o.visible = false;
-      this.scene.remove(o);
-      (this.pools[o.userData.kind as string] ??= []).push(o);
+      this.retire(o);
       this.ents.delete(id);
     }
 
     // Kip.
     const kx = s.laneX * LANE_W;
-    const jy = jumpHeight(s);
+    const jy0 = jumpHeight(s);
+    // Clear whatever he's hopping over: the arc lifts to its roof, and settles again after.
+    const over = jy0 > 0 && !s.leap && s.ents.some((e) => e.kind === 'scooter' && !e.done && JUMPABLE.has(VEHICLES[e.variant % VEHICLES.length]) && Math.abs((e.x ?? e.lane) - s.laneX) < 0.6 && e.z < 3.5 && e.z > -(e.len ?? 1) - 0.5);
+    this.lift += ((over ? 0.75 : 0) - this.lift) * Math.min(1, dt * 11);
+    let jy = jy0 + this.lift * Math.min(1, jy0);
     const km = this.kipMotion(s, kx, jy, dt);
+    const end = this.endPose(s, dt);
+    if (end) {
+      jy = end.y;
+      km.roll = end.roll;
+      km.sx *= end.sx;
+      km.sy *= end.sy;
+      km.y = 0;
+    }
+    this.flying(dt, move);
+    this.stars(s, kx, jy, t, dt);
     this.kip.sprite.position.set(kx + km.x, jy + 0.05 + km.y, km.z);
     this.kip.sprite.material.rotation = km.roll;
     this.kip.sprite.scale.set(this.kipBackW * km.sx, this.kipH * km.sy, 1);
     this.kip.sprite.material.color.setHex(s.hurtT > 0 && Math.floor(t * 20) % 2 ? 0xff8888 : 0xffffff);
     this.kipShadow.position.x = kx + km.x * 0.5;
-    this.kipShadow.scale.set((1 - jy * 0.25) * km.sx, 1 - jy * 0.25, 1);
+    this.kipShadow.scale.set(Math.max(0.2, 1 - jy * 0.25) * km.sx, Math.max(0.2, 1 - jy * 0.25), 1);
+    this.kipShadow.visible = !end;
     if (this.kip3d) {
       const total = s.leap ? LEAP_TIME : JUMP_TIME;
       const hurt = s.hurtT > 0.15;
@@ -2627,7 +2809,10 @@ export class World {
       this.camera.rotation.z += BEND.value.x * 28 + THREE.MathUtils.clamp(s.lane - s.laneX, -2, 2) * 0.03;
       if (s.burstT > 0) this.camera.position.y -= 0.5;
     }
-    const fov = (this.camera.aspect < 0.8 ? 74 : 60) + (s.speed - 16) * 0.5;
+    if (end) this.endCamera(s, kx, sh);
+    // Eased, so a crash or a boost swells the view instead of snapping it.
+    const want = (this.camera.aspect < 0.8 ? 74 : 60) + (s.speed - 16) * 0.5;
+    const fov = this.camera.fov + (want - this.camera.fov) * Math.min(1, dt * 7);
     if (Math.abs(this.camera.fov - fov) > 0.05) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
@@ -2700,11 +2885,9 @@ export class World {
     this.planJourney();
     for (const p of this.props) p.visible = true;
     this.startLine.position.z = -3;
-    for (const [, o] of this.ents) {
-      o.visible = false;
-      this.scene.remove(o);
-      (this.pools[o.userData.kind as string] ??= []).push(o);
-    }
+    for (const [, o] of this.ents) this.retire(o);
+    for (const f of this.flung) this.retire(f.o);
+    this.flung = [];
     this.ents.clear();
   }
 }
