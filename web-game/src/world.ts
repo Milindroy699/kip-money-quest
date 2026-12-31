@@ -24,7 +24,7 @@ import { jungle } from './jungle';
 import { adoptCacti, adoptJungle, adoptSandstone, NATURE, natureCrossing, natureLayers, natureObstacle, naturePost, Scatter, type Block, type Wild } from './nature';
 import * as R from './realism';
 import * as T from './temple';
-import { Burrower } from './worm';
+import { Sandworm } from './worm';
 import { PAL, WORLD, WORLD_DISTRICTS } from './theme';
 
 const FOG = PAL.fog;
@@ -597,7 +597,7 @@ export class World {
   private roadTile = 10;
   private sideTile = 4;
   private flies?: ReturnType<typeof fireflies>;
-  private worm?: Burrower;
+  private worm?: Sandworm;
   /** Called when the sandworm breaks the surface (distance in metres), for sound and a nudge. */
   onWorm?: (distance: number) => void;
   private fnoGlow?: THREE.MeshBasicMaterial;
@@ -1059,7 +1059,8 @@ export class World {
       s.add(this.flies.points);
     }
     if (DESERT) {
-      this.worm = new Burrower();
+      this.worm = new Sandworm();
+      this.worm.blocked = () => this.placed.some((p) => p.side >= 2 && p.obj.position.z > -185 && p.obj.position.z < -40);
       this.worm.onBreach = (d) => {
         if (d < 170) this.nudge(0.14);
         this.onWorm?.(d);

@@ -61,7 +61,7 @@ const world = new World(canvas);
 // Desert: the sandworm's rumble, and a one-time nudge the first time a player sees it.
 world.onWorm = (d) => {
   music.rumble(1 - d / 210);
-  if (game && !game.over) nudge('worm', '🪱 The Creeper! Like inflation, it moves unseen under the surface.');
+  if (game && !game.over) nudge('worm', '🪱 Sandworm! Like inflation, it moves unseen under the surface.');
 };
 (window as unknown as { __world: World }).__world = world; // for perf checks in devtools
 // Compile every shader and upload every texture up front (and again once late models arrive),

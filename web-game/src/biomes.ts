@@ -12,7 +12,7 @@ import { bake } from './bake';
 import { gorge, slotWalls } from './dunes';
 import { NATURE, piece } from './nature';
 import { foliage, KIT, patch } from './realism';
-import { burrowerHead } from './worm';
+import { wormHead } from './worm';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const pick = <T>(a: readonly T[]): T => a[(Math.random() * a.length) | 0];
@@ -1113,7 +1113,7 @@ export function caveBay(end: 'in' | 'out' | null, roadW: number): THREE.Group {
   return bake(g) as THREE.Group;
 }
 
-/** The canyon jump: layered walls dropping away, and the Creeper waiting at the bottom. */
+/** The canyon jump: layered walls dropping away, and the sandworm waiting at the bottom. */
 export function desertChasm(roadW: number): { obj: THREE.Group; animate: (t: number) => void } {
   const g = new THREE.Group();
   const cliff = NATURE?.ground.cliff;
@@ -1135,13 +1135,13 @@ export function desertChasm(roadW: number): { obj: THREE.Group; animate: (t: num
   floor.position.set(0, -23, -5.5);
   g.add(floor);
   bake(g);
-  // The Creeper waiting below, jaws up, snapping at whoever jumps.
-  const beast = burrowerHead();
-  beast.group.scale.setScalar(3.1);
+  // The sandworm waiting below, jaws up, snapping at whoever jumps.
+  const beast = wormHead();
+  beast.group.scale.setScalar(4);
   beast.group.rotation.x = -Math.PI / 2;
   g.add(beast.group);
   const animate = (t: number) => {
-    beast.group.position.set(Math.sin(t * 0.5) * 1.2, -20.5 + Math.sin(t * 1.3) * 0.9, -5.5);
+    beast.group.position.set(Math.sin(t * 0.5) * 1.2, -15.8 + Math.sin(t * 1.3) * 0.9, -5.5);
     beast.group.rotation.z = Math.sin(t * 0.4) * 0.35;
     beast.set(0.55 + 0.45 * Math.sin(t * 2.1));
   };

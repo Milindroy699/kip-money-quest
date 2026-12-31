@@ -1,180 +1,157 @@
 /**
- * The Creeper: the desert's giant burrower. An original animal, built from real diggers: a mole's
- * shovel snout, an antlion's side pincers, a pangolin's overlapping plates and a crest of blades.
- * A bulge races under the sand, the animal breaks out, arches over the trail and dives back in,
- * shedding sand the whole way. Purely scenery.
+ * The sandworm: a colossal, eyeless burrower. A ringed trunk of cracked, sand-crusted hide ends in
+ * one round mouth, its throat lined with hundreds of long, fine, inward-raked teeth. A bulge races
+ * under the sand, the ground erupts, it rears up, turns that mouth on the trail, then crashes over
+ * it and back under, pouring sand the whole way. Purely scenery.
  */
 import * as THREE from 'three';
 import { duneH } from './dunes';
-import { CLOCK } from './realism';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { NOISE, patch } from './realism';
+import { CLOCK, NOISE, patch } from './realism';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const TAU = Math.PI * 2;
-const C = (h: number) => new THREE.Color(h);
-const SLATE = C(0x4d6470), RUST = C(0xa8562a), BELLY = C(0xb49a88), BONE = C(0xe9d9b8), HORN = C(0x3b2a26), FLESH = C(0x7d2f45), DARK = C(0x12070a);
 
 // ---- Hide ---------------------------------------------------------------------------------------
-/** Armour drawn in the shader: staggered plates with rusty rims, fine cracks, sand on the back.
- * aH = (plate rows along the body, turns around it; 0 = spine). x < -50 means smooth (teeth, flesh). */
-const hide = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: THREE.DoubleSide });
-patch(hide, 'burrower', (sh) => {
+/** Dry, cracked hide drawn in the shader: uneven rings, split into rough plates, caked with sand.
+ * aH = (rings along the body, turns around it; 0 = spine). x < -50 means bare (mouth, teeth). */
+const hide = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, side: THREE.DoubleSide, envMapIntensity: 0.75 });
+patch(hide, 'sandworm', (sh) => {
   sh.vertexShader = 'attribute vec2 aH; varying vec2 vH;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vH = aH;');
   sh.fragmentShader = `varying vec2 vH;\n${NOISE}
-    float hideH(vec2 h, out float rim, out float crack){
-      float n = 12.0, row = floor(h.x);
-      vec2 c = vec2(fract(h.y * n + mod(row, 2.0) * 0.5), fract(h.x));
-      float side = abs(c.x - 0.5) * 2.0;
-      float lip = c.y + side * side * 0.22;            // rounded back edge of each plate
-      rim = smoothstep(0.72, 0.9, lip) * (1.0 - smoothstep(0.98, 1.06, lip));
-      float gap = max(smoothstep(0.98, 1.08, lip), smoothstep(0.88, 1.0, side));
-      vec2 q = vec2(h.x * 3.0, h.y * 30.0);
-      crack = smoothstep(0.1, 0.0, abs(rNoise(q) - 0.5)) * 0.7 + rNoise(q * 3.0) * 0.3;
-      return c.y * 0.5 + rim * 0.25 - gap * 0.8 - crack * 0.18; }
+    // Distance to the nearest crack between plates; the pattern wraps around the body.
+    float plates(vec2 q, float wrap, out float id){
+      vec2 c = floor(q), f = fract(q); float a = 9.0, b = 9.0;
+      for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+        vec2 o = vec2(float(i), float(j)), k = vec2(c.x + o.x, mod(c.y + o.y, wrap));
+        float h = rHash(k + 3.7);
+        vec2 d = o + 0.15 + 0.7 * vec2(h, rHash(k + 41.3)) - f; float l = dot(d, d);
+        if (l < a) { b = a; a = l; id = h; } else if (l < b) b = l;
+      }
+      return sqrt(b) - sqrt(a); }
+    float wormH(vec2 h, out float groove, out float crack, out float id){
+      float wob = (rNoise(vec2(h.x * 0.7, sin(h.y * 6.28318) * 2.0 + 5.0)) - 0.5) * 0.35;
+      float r = fract(h.x + wob), big = abs(r * 2.0 - 1.0);
+      groove = smoothstep(0.74, 1.0, big);
+      float fine = abs(fract((h.x + wob) * 4.0) * 2.0 - 1.0);
+      crack = (1.0 - 0.6 * smoothstep(0.1, 0.5, fwidth(h.x) * 3.0)) * (1.0 - smoothstep(0.02, 0.17, plates(vec2(h.x * 3.0, h.y * 34.0), 34.0, id)));
+      float id2, near = 1.0 - smoothstep(0.25, 0.8, fwidth(h.x) * 9.0), small = near < 0.01 ? 0.0 : near - near * smoothstep(0.02, 0.2, plates(vec2(h.x * 9.0, h.y * 96.0), 96.0, id2));
+      return 0.55 * sqrt(max(0.0, 1.0 - big * big)) - 0.16 * smoothstep(0.7, 1.0, fine) - crack * 0.24 - small * 0.09 + id * 0.12; }
     ` + sh.fragmentShader
     .replace('#include <color_fragment>', `#include <color_fragment>
-      float hRim = 0.0, hCrack = 0.0, hHt = 0.0, armour = 0.0;
+      float hHt = 0.0, hGroove = 0.0, hCrack = 0.0, hId = 0.0;
       if (vH.x > -50.0) {
-        hHt = hideH(vH, hRim, hCrack);
+        hHt = wormH(vH, hGroove, hCrack, hId);
         float up = cos(vH.y * 6.28318) * 0.5 + 0.5;
-        armour = smoothstep(0.16, 0.4, up);
-        diffuseColor.rgb *= 0.72 + 0.5 * rNoise(vec2(vH.x * 0.8, vH.y * 9.0));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.13, 0.035), hRim * armour * 0.75);
-        diffuseColor.rgb *= 1.0 - 0.6 * smoothstep(0.05, -0.6, hHt) * armour;
-        float dust = smoothstep(0.5, 0.95, up * 0.62 + rFbm(vec2(vH.x * 1.3, vH.y * 14.0)) * 0.6);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.72, 0.47, 0.25), dust * 0.62);
+        vec3 c = mix(vec3(0.20, 0.125, 0.075), vec3(0.40, 0.265, 0.16), hId * 0.6 + rNoise(vec2(vH.x * 1.7, vH.y * 21.0)) * 0.4);
+        // Sand lies along its back and packs into the folds.
+        float dust = smoothstep(0.42, 0.85, up * 0.55 + rFbm(vec2(vH.x * 1.1, vH.y * 13.0)) * 0.65);
+        c = mix(c, vec3(0.66, 0.42, 0.22), dust * 0.6);
+        c *= (1.0 - 0.72 * hGroove) * (1.0 - 0.6 * hCrack);
+        diffuseColor.rgb *= c;
       }`)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       if (vH.x > -50.0) {
         vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
         vec3 r1 = cross(py, normal), r2 = cross(normal, px);
         float det = dot(px, r1);
-        float k = mix(0.25, 0.9, armour);
-        vec3 grad = sign(det) * (clamp(dFdx(hHt), -0.4, 0.4) * r1 + clamp(dFdy(hHt), -0.4, 0.4) * r2) * k;
+        vec3 grad = sign(det) * (clamp(dFdx(hHt), -0.35, 0.35) * r1 + clamp(dFdy(hHt), -0.35, 0.35) * r2) * 1.5;
         normal = normalize(abs(det) * normal - grad);
       }`);
 });
 
 // ---- Head ---------------------------------------------------------------------------------------
-type Paint = (z: number, up: number) => THREE.Color;
-/** Skin a row of [z, half width, height above, depth below] sections. */
-function loft(rows: number[][], paint: Paint, brow = 0, armoured = true): THREE.BufferGeometry {
-  const M = 28, pos: number[] = [], col: number[] = [], ah: number[] = [], idx: number[] = [];
-  rows.forEach(([z, w, top, bot], i) => {
+type Head = { group: THREE.Group; set: (open: number) => void };
+type Row = [z: number, r: number];
+// Outside of the neck, over the lip, down the throat: shut (a puckered snout) and wide open.
+const SHUT: Row[] = [[-1.5, 1], [-1.0, 1.02], [-0.6, 1.05], [-0.1, 1.05], [0.5, 0.97], [0.95, 0.8], [1.28, 0.56], [1.46, 0.32], [1.47, 0.2], [1.3, 0.14], [1.0, 0.2], [0.6, 0.3], [0.15, 0.36], [-0.3, 0.3], [-0.7, 0.16], [-0.85, 0.01]];
+const WIDE: Row[] = [[-1.5, 1], [-1.0, 1.03], [-0.6, 1.08], [-0.1, 1.15], [0.4, 1.23], [0.8, 1.29], [1.08, 1.3], [1.22, 1.22], [1.2, 1.1], [1.04, 1.02], [0.78, 0.95], [0.45, 0.85], [0.08, 0.7], [-0.32, 0.5], [-0.7, 0.26], [-0.85, 0.01]];
+const LIP = 7;
+
+let sculpted: THREE.Mesh | null = null;
+/** A head, facing +z, sized so the neck's radius is 1. `open` runs 0..1. Sculpted once; copies share it. */
+export function wormHead(): Head {
+  sculpted ??= sculptHead();
+  const group = new THREE.Group(), m = sculpted.clone();
+  m.morphTargetInfluences = [0];
+  group.add(m);
+  return { group, set: (open) => void (m.morphTargetInfluences![0] = open) };
+}
+function sculptHead(): THREE.Mesh {
+  const M = 96, idx: number[] = [], col: number[] = [], ah: number[] = [];
+  const poses = [SHUT, WIDE].map(() => [] as number[]);
+  const skin = new THREE.Color(1, 1, 1), lip = new THREE.Color(0.17, 0.10, 0.065), gum = new THREE.Color(0.24, 0.075, 0.05), dark = new THREE.Color(0.012, 0.004, 0.003), c = new THREE.Color();
+  // Smooth the hand-placed profile into finer rows.
+  const SUB = 3, N = (SHUT.length - 1) * SUB;
+  const lines = [SHUT, WIDE].map((rows) => new THREE.CatmullRomCurve3(rows.map(([z, r]) => new THREE.Vector3(r, z, 0))));
+  const pt = new THREE.Vector3();
+  for (let i = 0; i <= N; i++) {
+    const row = i / SUB, inside = row - LIP;
     for (let j = 0; j <= M; j++) {
-      const a = (j / M) * TAU, s = Math.sin(a), c = Math.cos(a);
-      const b = 1 + brow * Math.exp(-((Math.abs(Math.atan2(s, c)) - 0.85) ** 2) / 0.05) * Math.exp(-((z - 0.75) ** 2) / 0.35);
-      pos.push(Math.sign(s) * Math.abs(s) ** 0.8 * w * b, (c > 0 ? c * top : c * bot) * b, z);
-      paint(z, c).toArray(col, col.length);
-      const smooth = !armoured || c < -0.2;
-      ah.push(smooth ? -100 : z * 2.2, j / M);
-      if (i < rows.length - 1 && j < M) {
-        const p = i * (M + 1) + j, q = p + M + 1;
-        idx.push(p, p + 1, q, p + 1, q + 1, q);
+      const a = (j / M) * TAU;
+      lines.forEach((line, k) => {
+        line.getPoint(i / N, pt);
+        // Folds: deep puckers when shut, a ragged muscular rim when open.
+        const near = Math.exp(-((row - LIP + 0.6) ** 2) / 5);
+        const fold = (0.5 + 0.24 * Math.cos(a * 17 + 1.6 * Math.sin(a * 3)) + 0.16 * Math.cos(a * 29 + 2 * Math.sin(a * 4 + 1)) + 0.1 * Math.cos(a * 7)) * near;
+        const r = Math.max(0.002, pt.x * (1 - fold * (k ? 0.05 : 0.2)) * (1 + near * (0.035 * Math.sin(a * 3 + 1) + 0.02 * Math.sin(a * 5))));
+        poses[k].push(Math.sin(a) * r, Math.cos(a) * r, pt.y - fold * (k ? 0.07 : 0.03) + near * 0.05 * Math.sin(a * 7 + 2));
+      });
+      if (inside < 0.4) c.copy(skin);
+      else if (inside < 1.4) c.copy(lip);
+      else c.copy(gum).lerp(dark, Math.min(1, (inside - 1) / 4.5));
+      c.toArray(col, col.length);
+      ah.push(inside < 0.39 ? -(WIDE[0][0] + (row / LIP) * 2.7) * 2 + 0.2 : -100, j / M);
+      if (i < N && j < M) { const p = i * (M + 1) + j, q = p + M + 1; idx.push(p, p + 1, q, p + 1, q + 1, q); }
+    }
+  }
+  // Teeth: ring behind ring of long needles, raked inward and down the throat.
+  const root = new THREE.Vector3(), dir = new THREE.Vector3(), out = new THREE.Vector3(), tanv = new THREE.Vector3(), q = new THREE.Vector3();
+  const bone = new THREE.Color(0.86, 0.70, 0.46), stain = new THREE.Color(0.20, 0.10, 0.05);
+  const RINGS = [[8.5, 72, 0.4], [9.2, 66, 0.48], [9.9, 62, 0.52], [10.6, 54, 0.5], [11.3, 46, 0.44], [12, 38, 0.36], [12.7, 28, 0.26]];
+  RINGS.forEach(([row, n, len], ring) => {
+    for (let t = 0; t < n; t++) {
+      const a = ((t + (ring % 2) * 0.5 + rand(-0.18, 0.18)) / n) * TAU, L = len * rand(0.72, 1.15), lean = rand(-0.12, 0.12), w = rand(0.017, 0.026);
+      const base = poses[0].length / 3, shade = 1 - ring * 0.115;
+      out.set(Math.sin(a), Math.cos(a), 0);
+      tanv.set(Math.cos(a), -Math.sin(a), 0);
+      lines.forEach((line, k) => {
+        line.getPoint(row / (SHUT.length - 1), pt);
+        root.copy(out).multiplyScalar(pt.x + 0.02).setZ(pt.y);
+        // Open, the teeth stand across the mouth; shut, they fold flat along the throat.
+        dir.copy(out).multiplyScalar(k ? -0.86 : -0.1).addScaledVector(tanv, k ? lean : 0).setZ(k ? 0.3 - ring * 0.03 : -1).normalize();
+        const l = k ? L : L * 0.6;
+        for (let s = 0; s <= 3; s++) {
+          const f = s / 3, rad = w * (1 - f) ** 0.7;
+          q.copy(root).addScaledVector(dir, l * f);
+          q.z -= f * f * l * 0.45; // curved back like a hook
+          for (let v = 0; v < 4; v++) {
+            const b = (v / 4) * TAU;
+            poses[k].push(q.x + tanv.x * Math.cos(b) * rad, q.y + tanv.y * Math.cos(b) * rad, q.z + Math.sin(b) * rad);
+          }
+        }
+      });
+      for (let s = 0; s <= 3; s++) for (let v = 0; v < 4; v++) {
+        c.copy(stain).lerp(bone, Math.min(1, 0.25 + s * 0.4)).multiplyScalar(shade).toArray(col, col.length);
+        ah.push(-100, 0);
+        if (s < 3) { const p = base + s * 4 + v, r = base + s * 4 + ((v + 1) % 4); idx.push(p, r, p + 4, r, r + 4, p + 4); }
       }
     }
   });
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const shape = (pos: number[]) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  };
+  const g = shape(poses[0]), wide = shape(poses[1]);
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setAttribute('aH', new THREE.Float32BufferAttribute(ah, 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
-}
-/** Give a plain shape the head's attributes: colour from base to tip, no plates. */
-function dress(g: THREE.BufferGeometry, paint: (p: THREE.Vector3) => THREE.Color): THREE.BufferGeometry {
-  const n = g.attributes.position.count, col = new Float32Array(n * 3), ah = new Float32Array(n * 2).fill(-100), v = new THREE.Vector3();
-  for (let i = 0; i < n; i++) paint(v.fromBufferAttribute(g.attributes.position, i)).toArray(col, i * 3);
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  g.setAttribute('aH', new THREE.BufferAttribute(ah, 2));
-  g.deleteAttribute('uv');
-  return g;
-}
-function fang(len: number, r: number, x: number, y: number, z: number, down: boolean): THREE.BufferGeometry {
-  const g = dress(new THREE.ConeGeometry(r, len, 7, 2).translate(0, len / 2, 0), (p) => C(0).copy(RUST).lerp(BONE, Math.min(1, 0.35 + p.y / len)));
-  g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(down ? Math.PI - 0.25 : -0.2, 0, -Math.sign(x) * (down ? -0.22 : 0.2))), new THREE.Vector3(1, 1, 1)));
-  return g;
-}
-
-type Head = { group: THREE.Group; set: (open: number) => void };
-let sculpted: Head | null = null;
-/** A head, facing +z, sized so the neck's radius is 1. `open` runs 0..1. Sculpted once; copies share its
- * shapes, so a second one (in the canyon) costs nothing mid-run. */
-export function burrowerHead(): Head {
-  sculpted ??= sculptHead();
-  const group = sculpted.group.clone(true);
-  const [, jaw, left, right] = group.children;
-  return {
-    group,
-    set: (open) => {
-      jaw.rotation.x = open * 0.72;
-      left.rotation.y = -open * 0.55;
-      right.rotation.y = open * 0.55;
-    },
-  };
-}
-/** Children, in order: skull, jaw, left pincer, right pincer, eyes. */
-function sculptHead(): Head {
-  const group = new THREE.Group();
-  const t = new THREE.Color();
-  const mouth = (z: number, up: number) => (z > 0.15 && up < -0.2 ? FLESH : t.copy(BELLY).lerp(SLATE, THREE.MathUtils.smoothstep(up, -0.3, 0.35)));
-  const skullRows = [[-0.7, 1.05, 0.93, 0.93], [-0.2, 1.18, 1.06, 0.85], [0.3, 1.28, 1.08, 0.5], [0.8, 1.26, 0.96, 0.24], [1.3, 1.12, 0.76, 0.14], [1.8, 0.92, 0.55, 0.1], [2.3, 0.7, 0.36, 0.07], [2.7, 0.46, 0.2, 0.05], [2.95, 0.2, 0.08, 0.03], [3.0, 0.01, 0.01, 0.01]];
-  const parts = [loft(skullRows, mouth, 0.16)];
-  const width = (rows: number[][], z: number) => {
-    for (let i = 1; i < rows.length; i++) if (z <= rows[i][0]) {
-      const k = (z - rows[i - 1][0]) / (rows[i][0] - rows[i - 1][0]);
-      return rows[i - 1].map((v, n) => v + (rows[i][n] - v) * k);
-    }
-    return rows[rows.length - 1];
-  };
-  for (const s of [-1, 1])
-    for (let i = 0; i < 7; i++) {
-      const z = 0.75 + i * 0.3, [, w, , b] = width(skullRows, z);
-      parts.push(fang(i === 4 ? 0.52 : 0.3 - i * 0.012, i === 4 ? 0.1 : 0.075, s * w * 0.86, -b * 0.4, z, true));
-    }
-  // A dark gullet, so the open mouth is a depth and not a gap.
-  parts.push(dress(new THREE.SphereGeometry(1, 16, 10).scale(0.98, 0.62, 0.5).translate(0, -0.42, 0), () => DARK));
-  group.add(new THREE.Mesh(mergeGeometries(parts.map((g) => g.index ? g.toNonIndexed() : g)), hide));
-
-  const jawRows = [[-0.6, 0.95, 0.1, 0.5], [0, 1.1, 0.12, 0.56], [0.7, 1.05, 0.1, 0.48], [1.4, 0.86, 0.08, 0.36], [2.0, 0.6, 0.06, 0.24], [2.4, 0.3, 0.04, 0.1], [2.5, 0.01, 0.01, 0.01]];
-  const jparts = [loft(jawRows, (_z, up) => (up > 0.05 ? FLESH : t.copy(SLATE).lerp(BELLY, 0.6)), 0, false)];
-  for (const s of [-1, 1])
-    for (let i = 0; i < 5; i++) {
-      const z = 0.8 + i * 0.32, [, w] = width(jawRows, z);
-      jparts.push(fang(0.3 - i * 0.02, 0.075, s * w * 0.84, 0.02, z, false));
-    }
-  const jaw = new THREE.Group();
-  jaw.position.set(0, -0.42, -0.1);
-  jaw.add(new THREE.Mesh(mergeGeometries(jparts.map((g) => g.index ? g.toNonIndexed() : g)), hide));
-  group.add(jaw);
-
-  // Pincers: thick curved horn, dark at the root and bone at the tip, that swing out and snap.
-  for (const s of [-1, 1]) {
-    const curve = new THREE.CatmullRomCurve3([[0, 0, 0], [0.62, 0, 0.5], [0.86, -0.02, 1.35], [0.55, -0.04, 2.3], [-0.12, -0.05, 2.95]].map(([x, y, z]) => new THREE.Vector3(x * s, y, z)));
-    const g = new THREE.TubeGeometry(curve, 20, 0.3, 9), p = g.attributes.position as THREE.BufferAttribute, v = new THREE.Vector3(), c = new THREE.Vector3();
-    const col = new Float32Array(p.count * 3);
-    for (let i = 0; i < p.count; i++) {
-      const k = Math.floor(i / 10) / 20;
-      curve.getPointAt(k, c);
-      v.fromBufferAttribute(p, i).sub(c).multiplyScalar(0.06 + 0.94 * (1 - k) ** 0.7).add(c);
-      p.setXYZ(i, v.x, v.y, v.z);
-      t.copy(HORN).lerp(RUST, Math.min(1, k * 1.6)).lerp(BONE, Math.max(0, k - 0.55) * 2).toArray(col, i * 3);
-    }
-    g.computeVertexNormals();
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    g.setAttribute('aH', new THREE.BufferAttribute(new Float32Array(p.count * 2).fill(-100), 2));
-    const pivot = new THREE.Group();
-    pivot.position.set(s * 1.08, -0.2, 0.25);
-    pivot.add(new THREE.Mesh(g, hide));
-    group.add(pivot);
-  }
-  const eyes = mergeGeometries([-1, 1].flatMap((s) => [[1.2, 0.52, 0.72, 0.13], [1.13, 0.43, 1.08, 0.1], [1.0, 0.35, 1.4, 0.075]].map(([x, y, z, r]) => new THREE.SphereGeometry(r, 10, 8).translate(x * s, y, z))));
-  const eye = new THREE.Mesh(eyes, new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.5, 0.25) }));
-  eye.userData.noShadow = true;
-  group.add(eye);
-  return { group, set: () => {} };
+  g.morphAttributes.position = [wide.attributes.position as THREE.BufferAttribute];
+  g.morphAttributes.normal = [wide.attributes.normal as THREE.BufferAttribute];
+  const m = new THREE.Mesh(g, hide);
+  m.frustumCulled = false;
+  return m;
 }
 
 // ---- Sand ---------------------------------------------------------------------------------------
@@ -240,24 +217,24 @@ class Sand {
 // ---- The animal ---------------------------------------------------------------------------------
 const ground = (p: THREE.Vector3) => duneH(p.x, p.z - CLOCK.travel.value);
 
-export class Burrower {
+export class Sandworm {
   group = new THREE.Group();
   /** Portrait phones see a narrow slice of the side: keep the arch inside it. */
   narrow = false;
+  /** True while a rock arch or canyon would hide the show: it waits for open desert. */
+  blocked?: () => boolean;
   /** Called when it breaks the surface (for a rumble and a camera nudge). */
   onBreach?: (distance: number) => void;
-  private static ROWS = 30;
+  private static ROWS = 38;
   private static RS = 5;
-  private static SIDES = 24;
+  private static SIDES = 32;
   private static GAP = 0.027;
-  private static FINS = 24;
   private body: THREE.Mesh;
   private bodyPos: THREE.BufferAttribute;
   private bodyNor: THREE.BufferAttribute;
   private spine: THREE.Vector3[] = [];
   private nrms: THREE.Vector3[] = [];
-  private head = burrowerHead();
-  private fins: THREE.InstancedMesh;
+  private head = wormHead();
   private bulge: THREE.Mesh;
   private skirts: THREE.Mesh[] = [];
   private sand = new Sand();
@@ -266,8 +243,8 @@ export class Burrower {
   private side = new THREE.Vector3(1, 0, 0);
   private tan = new THREE.Vector3();
   private v = new THREE.Vector3();
-  private m = new THREE.Matrix4();
-  private h = 30;
+  /** The way up, over and down, measured from hole one. */
+  private path = new THREE.CatmullRomCurve3();
   private dur = 4;
   private wait = 6;
   private u = -1;
@@ -275,20 +252,20 @@ export class Burrower {
   private burst = [false, false];
   private quick = false;
 
-  /** Radius along the body: a heavy neck and shoulders, then a long taper to the tail. */
+  /** Radius along the body: one colossal trunk, barely thinning toward the tail. */
   private static radius(t: number) {
-    return 5.6 * (0.95 + 0.13 * Math.sin(Math.min(1, t * 4) * Math.PI)) * (1 - 0.72 * t ** 1.8);
+    return 7 * (1 - 0.3 * t ** 2);
   }
 
   constructor() {
-    const { ROWS, RS, SIDES: S, FINS } = Burrower, R = ROWS * RS + 1;
-    const pos = new Float32Array(R * (S + 1) * 3), col = new Float32Array(pos.length), ah = new Float32Array(R * (S + 1) * 2), idx: number[] = [], c = new THREE.Color();
+    const { ROWS, RS, SIDES: S } = Sandworm, R = ROWS * RS + 1;
+    const pos = new Float32Array(R * (S + 1) * 3), col = new Float32Array(pos.length), ah = new Float32Array(R * (S + 1) * 2), idx: number[] = [];
+    col.fill(1);
     for (let i = 0; i < R; i++) {
       this.spine.push(new THREE.Vector3());
       this.nrms.push(new THREE.Vector3(0, 1, 0));
       for (let j = 0; j <= S; j++) {
-        const o = i * (S + 1) + j, up = Math.cos((j / S) * TAU);
-        c.copy(BELLY).lerp(SLATE, THREE.MathUtils.smoothstep(up, -0.65, 0.05)).toArray(col, o * 3);
+        const o = i * (S + 1) + j;
         ah.set([i / RS, j / S], o * 2);
         if (i < R - 1 && j < S) idx.push(o, o + S + 1, o + 1, o + 1, o + S + 1, o + S + 2);
       }
@@ -303,12 +280,7 @@ export class Burrower {
     geo.setIndex(idx);
     this.body = new THREE.Mesh(geo, hide);
     this.body.frustumCulled = false;
-    // The crest: swept-back blades, tallest over the shoulders.
-    const blade = new THREE.Shape().moveTo(-0.5, -0.2).quadraticCurveTo(0.1, 0.75, 1.15, 1.25).quadraticCurveTo(0.62, 0.5, 0.6, -0.2).lineTo(-0.5, -0.2);
-    const bg = dress(new THREE.ExtrudeGeometry(blade, { depth: 0.06, bevelEnabled: true, bevelSize: 0.05, bevelThickness: 0.08, bevelSegments: 1, curveSegments: 5 }).translate(0, 0, -0.03), (p) => c.copy(HORN).lerp(RUST, THREE.MathUtils.clamp(p.y, 0, 1)).lerp(BONE, THREE.MathUtils.clamp(p.y - 0.8, 0, 1)));
-    this.fins = new THREE.InstancedMesh(bg, hide, FINS);
-    this.fins.frustumCulled = false;
-    this.head.group.scale.setScalar(5.5);
+    this.head.group.scale.setScalar(7);
     // Sand it moves: the racing bulge, and the torn-up rim it leaves where it breaks through.
     const sandMat = new THREE.MeshStandardMaterial({ color: 0xd9a468, roughness: 1 });
     const rough = (g: THREE.BufferGeometry, k: number) => {
@@ -322,8 +294,8 @@ export class Burrower {
     };
     const lathe = (pts: number[][]) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), 56);
     this.bulge = new THREE.Mesh(rough(lathe([[1.5, -0.06], [1.15, 0.04], [0.85, 0.22], [0.55, 0.62], [0.3, 0.9], [0.001, 1]]), 0.12), sandMat);
-    for (let i = 0; i < 2; i++) this.skirts.push(new THREE.Mesh(rough(lathe([[1.95, -0.1], [1.7, 0.08], [1.48, 0.36], [1.27, 0.72], [1.12, 0.86], [0.98, 0.6], [0.85, -0.2]]), 0.22), sandMat));
-    this.group.add(this.body, this.fins, this.head.group, this.bulge, ...this.skirts, this.sand.points);
+    for (let i = 0; i < 2; i++) this.skirts.push(new THREE.Mesh(rough(lathe([[1.42, -0.1], [1.34, 0.08], [1.25, 0.34], [1.15, 0.6], [1.06, 0.68], [0.96, 0.45], [0.85, -0.2]]), 0.22), sandMat));
+    this.group.add(this.body, this.head.group, this.bulge, ...this.skirts, this.sand.points);
     this.show(false);
     this.group.visible = false;
   }
@@ -335,36 +307,36 @@ export class Burrower {
   }
 
   private show(on: boolean) {
-    this.body.visible = this.fins.visible = this.head.group.visible = on;
+    this.body.visible = this.head.group.visible = on;
     this.bulge.visible = false;
     if (!on) for (const s of this.skirts) s.visible = false;
   }
 
   private at(u: number, out: THREE.Vector3) {
-    out.lerpVectors(this.a, this.b, u);
-    out.y += this.h * Math.sin(Math.PI * u);
+    const k = Math.min(1, Math.max(0, u));
+    this.path.getPoint(k, out);
+    out.y -= Math.abs(u - k) * 150; // before and after: straight down, under the sand
+    out.z += this.a.z;
     return out;
   }
 
   private start() {
-    const s = Math.random() < 0.5 ? -1 : 1, z = -rand(138, 150), half = this.narrow ? rand(22, 24) : rand(28, 34);
-    this.a.set(-s * half, -12, z);
-    this.b.set(s * half, -12, z - rand(8, 18));
-    // It comes up through the dunes, wherever their surface is.
-    this.a.y += ground(this.a) * 0.8;
-    this.b.y += ground(this.b) * 0.8;
-    this.h = this.narrow ? rand(38, 41) : rand(35, 38);
+    const s = Math.random() < 0.5 ? -1 : 1, x = s * (this.narrow ? rand(15.5, 17) : rand(24, 30)), near = rand(14, 20), top = this.narrow ? rand(33, 36) : rand(34, 38);
+    this.a.set(x, 0, -rand(160, 168));
+    this.b.set(-x, 0, this.a.z + near);
+    const g0 = ground(this.a), g1 = ground(this.b);
+    // Straight up out of the dunes, a slow turn toward the trail, then the whole weight comes down.
+    this.path.points = [[1, g0 - 16, 0], [1.04, g0 + 10, -1], [0.98, top * 0.8, 1], [0.6, top, near * 0.3], [0, top * 0.93, near * 0.66], [-0.72, top * 0.55, near * 0.92], [-1, g1 - 16, near]].map(([k, y, z]) => new THREE.Vector3(x * k, y, z));
     this.side.subVectors(this.b, this.a).setY(0).normalize().cross(THREE.Object3D.DEFAULT_UP).normalize();
-    this.dur = rand(3.7, 4.1);
+    this.dur = rand(3.9, 4.3);
     this.burst = [false, false];
     this.due = 0;
     this.u = -0.999;
   }
 
-  /** Where the arc crosses the sand on the way out (0) and back in (1). */
+  /** Where it broke out (0) and where it goes back in (1). */
   private hole(i: number, out: THREE.Vector3) {
-    const u = Math.asin(12 / this.h) / Math.PI;
-    out.lerpVectors(this.a, this.b, i ? 1 - u : u);
+    out.copy(i ? this.b : this.a);
     return out.setY(ground(out));
   }
 
@@ -386,18 +358,16 @@ export class Burrower {
   }
 
   private build() {
-    const { RS, SIDES: S, FINS } = Burrower, R = this.spine.length, p = this.bodyPos.array as Float32Array, q = this.bodyNor.array as Float32Array;
+    const { RS, SIDES: S } = Sandworm, R = this.spine.length, p = this.bodyPos.array as Float32Array, q = this.bodyNor.array as Float32Array;
     for (let i = 0; i < R; i++) {
       const c = this.spine[i], n = this.nrms[i];
       this.tan.subVectors(this.spine[Math.max(0, i - 1)], this.spine[Math.min(R - 1, i + 1)]).normalize();
       n.crossVectors(this.side, this.tan).normalize();
-      if (n.y < 0) n.negate();
-      // Overlapping plates: each row swells toward its back edge, then drops under it.
-      const r = Burrower.radius(i / (R - 1)), saw = (i % RS) / (RS - 1);
+      // Ring after ring: each one swells, then pinches into a deep fold.
+      const f = (i % RS) / RS, r = Sandworm.radius(i / (R - 1)) * (0.965 + 0.06 * Math.sqrt(Math.sin(Math.PI * f)));
       for (let j = 0; j <= S; j++) {
         const a = (j / S) * TAU, up = Math.cos(a), sn = Math.sin(a);
-        const k = r * (1 + (saw - 0.5) * 0.13 * THREE.MathUtils.smoothstep(up, -0.7, 0.2));
-        const cy = up * k * 0.95, sx = sn * k * 1.12, o = (i * (S + 1) + j) * 3;
+        const cy = up * r, sx = sn * r, o = (i * (S + 1) + j) * 3;
         p[o] = c.x + n.x * cy + this.side.x * sx;
         p[o + 1] = c.y + n.y * cy + this.side.y * sx;
         p[o + 2] = c.z + n.z * cy + this.side.z * sx;
@@ -408,15 +378,6 @@ export class Burrower {
       }
     }
     this.bodyPos.needsUpdate = this.bodyNor.needsUpdate = true;
-    for (let f = 0; f < FINS; f++) {
-      const i = Math.min(R - 2, 2 + f * RS), t = i / (R - 1), n = this.nrms[i], c = this.spine[i];
-      this.tan.subVectors(this.spine[i + 1], c).normalize(); // toward the tail: blades sweep back
-      const r = Burrower.radius(t), k = r * (0.3 + 0.42 * Math.sin(Math.min(1, t * 2.4 + 0.12) * Math.PI * 0.62)) * (1 - t * 0.45);
-      this.m.makeBasis(this.tan, n, this.v.crossVectors(this.tan, n)).scale(this.v.setScalar(k));
-      this.m.setPosition(c.x + n.x * r * 0.93, c.y + n.y * r * 0.93, c.z + n.z * r * 0.93);
-      this.fins.setMatrixAt(f, this.m);
-    }
-    this.fins.instanceMatrix.needsUpdate = true;
   }
 
   /** `move` keeps the whole show fixed to the landscape as the run scrolls past. */
@@ -426,7 +387,7 @@ export class Burrower {
     this.b.z += move;
     if (this.u <= -1) {
       this.wait -= dt;
-      if (this.wait <= 0) this.start();
+      if (this.wait <= 0 && !this.blocked?.()) this.start();
       this.group.visible = this.sand.live > 0;
       return;
     }
@@ -434,7 +395,7 @@ export class Burrower {
     const S = this.sand, v = this.v;
     if (this.u < 0) {
       // First the warning: a bulge ploughs in from the far dunes, throwing up a wake.
-      this.u = Math.min(0, this.u + dt / 1.7);
+      this.u = Math.min(0, this.u + dt / 1.5);
       const k = this.u + 1;
       this.show(false);
       this.bulge.visible = true;
@@ -450,8 +411,8 @@ export class Burrower {
       return;
     }
     // It hangs at the top of the arch and accelerates into the dive: that's what sells the weight.
-    this.u += (dt / this.dur) * (1.2 - 0.5 * Math.sin(Math.PI * Math.min(1, this.u)));
-    const { ROWS, GAP, RS } = Burrower, u = this.u;
+    this.u += (dt / this.dur) * (1.35 - 0.85 * Math.sin(Math.PI * Math.min(1, this.u)) ** 2);
+    const { ROWS, GAP, RS } = Sandworm, u = this.u;
     if (u > 1 + ROWS * GAP) {
       this.u = -1;
       this.wait = this.quick ? 1 : rand(9, 15);
@@ -461,37 +422,41 @@ export class Burrower {
     this.show(true);
     this.spine.forEach((c, i) => {
       const k = i / RS;
-      this.at(u - (k + 0.4) * GAP, c).addScaledVector(this.side, Math.sin(k * 0.42 - u * 9) * Math.min(1, k / 6) * 1.6);
+      this.at(u - (k + 1.8) * GAP, c).addScaledVector(this.side, Math.sin(k * 0.42 - u * 9) * Math.min(1, k / 8) * 1.2);
     });
     this.build();
     const H = this.head.group;
     this.at(u, H.position);
-    H.lookAt(this.at(u + 0.012, v));
-    H.visible = H.position.y > -14;
-    // Jaws gape on the way up, then snap shut before it hits the sand.
-    const open = THREE.MathUtils.smoothstep(u, 0.1, 0.3) * (1 - THREE.MathUtils.smoothstep(u, 0.66, 0.8));
-    this.head.set(open * (0.9 + 0.1 * Math.sin(u * 40)));
+    // At the top of the arch it swings its mouth round to face whoever is running below.
+    this.at(u + 0.012, v).sub(H.position).normalize();
+    const stare = THREE.MathUtils.smoothstep(u, 0.2, 0.4) * (1 - THREE.MathUtils.smoothstep(u, 0.6, 0.8));
+    this.tan.set(0, 4, 0).sub(H.position).normalize();
+    H.lookAt(v.lerp(this.tan, stare * 0.5).add(H.position));
+    H.visible = H.position.y > -18;
+    // The mouth peels open as it clears the sand and stays open into the dive.
+    const open = THREE.MathUtils.smoothstep(u, 0.1, 0.28) * (1 - 0.55 * THREE.MathUtils.smoothstep(u, 0.78, 0.92));
+    this.head.set(open * (0.96 + 0.04 * Math.sin(u * 60)));
 
     for (let i = 0; i < 2; i++) {
       const s = this.skirts[i], on = THREE.MathUtils.smoothstep(u, i ? 0.8 : 0.06, i ? 0.95 : 0.2), end = THREE.MathUtils.smoothstep(u, i ? 1.6 : 0.95, i ? 1.8 : 1.5);
       this.hole(i, s.position);
       s.visible = on > 0.01;
-      s.scale.set(6.4, 5 * on * (1 - end * 0.75), 6.4);
+      s.scale.set(7, 6 * on * (1 - end * 0.75), 7);
     }
     if (!this.burst[0] && u > 0.07) {
       this.burst[0] = true;
-      this.blast(this.hole(0, v), 1.1);
+      this.blast(this.hole(0, v), 1.25);
       this.onBreach?.(Math.hypot(v.x, v.z));
     }
-    if (!this.burst[1] && u > 0.86) {
+    if (!this.burst[1] && u > 0.88) {
       this.burst[1] = true;
-      this.blast(this.hole(1, v), 0.8);
+      this.blast(this.hole(1, v), 1.1);
     }
     // While it's up: curtains of sand slide off its flanks, and both holes keep smoking.
-    for (this.due += dt * 46; this.due > 1; this.due--) {
+    for (this.due += dt * 60; this.due > 1; this.due--) {
       const i = Math.floor(rand(0, 0.8) * this.spine.length), c = this.spine[i];
-      if (Math.random() < 0.72 && c.y > 4) {
-        const r = Burrower.radius(i / this.spine.length), s = Math.random() < 0.5 ? -1 : 1;
+      if (Math.random() < 0.78 && c.y > 4) {
+        const r = Sandworm.radius(i / this.spine.length), s = Math.random() < 0.5 ? -1 : 1;
         S.add(c.x + this.side.x * r * s + rand(-2, 2), c.y - rand(0, r * 0.6), c.z + this.side.z * r * s, rand(-1, 1), -rand(1, 4), rand(-1, 1), rand(1.6, 3.2), 5, rand(1.2, 2.1), 0.6, 15, 0.25);
       } else if (u < 0.95 || u > 0.86) {
         this.hole(u > 0.86 && Math.random() < 0.6 ? 1 : 0, v);
