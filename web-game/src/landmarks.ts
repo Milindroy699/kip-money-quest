@@ -223,7 +223,22 @@ export function buildLandmark(kind: LandmarkKind, side: number): { group: THREE.
     }
     case 'sipTower': {
       const w = 9, h = 30, d = 10;
-      put(rbox(w, h, d, clay(0xf3e6d0)), 0, h / 2, 0);
+      // Floors of windows on every side, a few of them lit, between solid corners.
+      const floors = (lit: boolean) => canvasTex(256, 1024, (c) => {
+        c.fillStyle = lit ? '#000' : '#f3e6d0';
+        c.fillRect(0, 0, 256, 1024);
+        for (let y = 0; y < 14; y++) for (let x = 0; x < 6; x++) {
+          const on = (x * 7 + y * 5) % 9 < 2;
+          c.fillStyle = lit ? (on ? '#a8752e' : '#000') : on ? '#ffdf9e' : y % 2 ? '#6f97a6' : '#7ea6b3';
+          c.fillRect(24 + x * 35, 40 + y * 69, 29, 42);
+          if (!lit) { c.fillStyle = '#d8c6a8'; c.fillRect(14, 88 + y * 69, 228, 6); }
+        }
+      });
+      const wall = new THREE.MeshStandardMaterial({ map: floors(false), emissiveMap: floors(true), emissive: 0xffffff, emissiveIntensity: 0.8, roughness: 0.6 }), cap = clay(0xe4d3b6);
+      put(new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [wall, wall, cap, cap, wall, wall]), 0, h / 2, 0);
+      put(rbox(w + 0.8, 0.7, d + 0.8, cap), 0, h, 0);
+      put(rbox(w * 0.5, 2.4, d * 0.5, cap), 0, h + 1.4, 0);
+      put(rbox(w + 0.8, 0.5, d + 0.8, clay(0x14b8a6)), 0, 4.2, 0);
       // A growing bar chart painted up the face.
       for (let i = 0; i < 6; i++) put(facing(new THREE.Mesh(new THREE.PlaneGeometry(1.1, 3 + i * i * 0.7), new THREE.MeshBasicMaterial({ color: [0x22b573, 0x2dd4bf, 0x22b573, 0x14b8a6, 0x22b573, 0x16a34a][i] }))), faceX(w) * 1.02, 2 + (3 + i * i * 0.7) / 2, -3.5 + i * 1.4);
       put(facing(sign('SIP TOWER', '#14b8a6', '#ffffff', 7, 1.6, { sub: 'A LITTLE EVERY MONTH' })), faceX(w) * 1.02, 24, 0);
@@ -287,7 +302,7 @@ export function dog(): THREE.Group {
 }
 
 /** Overhead district gantry: "ENTERING · FIRST JOB CITY". */
-export function districtGate(i: number, roadW: number, level = i + 1): THREE.Group {
+export function districtGate(i: number, roadW: number, level = i + 1, hood?: { name: string; emoji: string; color: string }): THREE.Group {
   const d = DISTRICTS[i];
   const g = new THREE.Group();
   for (const sx of [-1, 1]) {
@@ -295,7 +310,8 @@ export function districtGate(i: number, roadW: number, level = i + 1): THREE.Gro
     p.position.set((sx * (roadW + 1)) / 2, 4, 0);
     g.add(p);
   }
-  const s = sign(`${d.emoji} ${d.name}`, '#154b53', d.color, roadW + 1.6, 1.9, { sub: `LEVEL ${level} · YOUR FINANCIAL JOURNEY` });
+  const h = hood ?? d;
+  const s = sign(`${h.emoji} ${h.name}`, '#154b53', h.color, roadW + 1.6, 1.9, { sub: `LEVEL ${level} · ${hood ? 'NAMMA BENGALURU' : 'YOUR FINANCIAL JOURNEY'}` });
   s.position.y = 7.6;
   g.add(s);
   return g;

@@ -13,6 +13,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { KIP3D, Kip3D } from './kip3d';
 import { type Ent, JUMP_TIME, LEAP_TIME, jumpHeight, jumpNeed, LANE_W, SPOTS, type State, VEHICLES, JUMPABLE, STOP_LINE, STUN } from './game';
 import { hasModel, model, vehicle, MODEL_HEIGHT, type ModelName } from './models';
+import { buildSight, hoodAt, hoodGantry, hoodOf, HOODS, shopMat, sightFront, sightLen, sightSide } from './bengaluru';
 import { buildLandmark, PAIRS, DISTRICT_LEN, DISTRICTS, districtGate, sign, standee, type LandmarkKind, type PropArt } from './landmarks';
 import { bake } from './bake';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -638,7 +639,7 @@ export class World {
   private roadNor?: THREE.Texture;
   /** Set pieces placed along the journey, by road distance from the start. */
   private placed: { at: number; obj: THREE.Object3D; animate?: (t: number) => void; len: number; side: number }[] = [];
-  private plan: { at: number; side?: number; make: () => { obj: THREE.Object3D; animate?: (t: number) => void; len: number; side: number } }[] = [];
+  private plan: { at: number; side?: number; half?: number; make: () => { obj: THREE.Object3D; animate?: (t: number) => void; len: number; side: number } }[] = [];
   private travelled = 0;
   private kerbTex!: THREE.CanvasTexture;
   private grass!: ReturnType<typeof grassField>;
@@ -1148,6 +1149,7 @@ export class World {
     this.plannedLevels = 0;
     this.planLevel();
     this.planLevel();
+    for (const p of this.props) this.dressPlot(p);
   }
 
   /** One level = one district (cycling Bazaar → City → Investing): gate, landmarks, scenery. */
@@ -1157,7 +1159,7 @@ export class World {
     const dist = DISTRICTS[di];
     const start = li * DISTRICT_LEN;
     const at = (d: number, make: (typeof this.plan)[number]['make'], side?: number) => this.plan.push({ at: d, make, side });
-    at(start + (li === 0 ? 30 : 22), () => ({ obj: CITY ? districtGate(di, ROAD_W, li + 1) : B.worldGate(WORLD as 'forest' | 'desert', ROAD_W, WORLD_DISTRICTS[WORLD]![di], li + 1, NATURE ? () => (FOREST ? T.templePost(8.2) : naturePost(WORLD as Wild, 8.4)) : undefined), len: 2, side: 0 }));
+    at(start + (li === 0 ? 30 : 22), () => ({ obj: CITY ? districtGate(di, ROAD_W, li + 1, hoodOf(li)) : B.worldGate(WORLD as 'forest' | 'desert', ROAD_W, WORLD_DISTRICTS[WORLD]![di], li + 1, NATURE ? () => (FOREST ? T.templePost(8.2) : naturePost(WORLD as Wild, 8.4)) : undefined), len: 2, side: 0 }));
     // Landmarks; a pair's second place stands right after the first, same side, linked by a trail.
     const lx = (k: LandmarkKind, side: number) => side * (ROAD_W / 2 + 4.2 + (k === 'crypto' || k === 'lottery' || k === 'atm' ? -1.8 : 5));
     // The wild worlds keep only the linked pairs (bank → index fund, casino → crypto, sale → loans),
@@ -1190,7 +1192,21 @@ export class World {
       prevAt = d;
       prevSide = side;
     });
-    const busy = (d: number) => this.plan.some((p) => Math.abs(p.at - d) < 16) || (di === 0 && d > start + 70 && d < start + 250);
+    if (CITY) {
+      // Bengaluru: each half of the level is a neighbourhood, with its own sights between the money places.
+      const room = (d: number, side: number, len: number) => !this.plan.some((p) => p.side !== undefined && (p.side === side || p.side === 2) && Math.abs(p.at - d) < len / 2 + (p.half ?? 9) + 2);
+      const tunnel = (d: number, len: number) => di === 1 && d > start + 128 - len / 2 && d < start + 272 + len / 2;
+      for (const half of [0, 1]) for (const s of hoodOf(li, half).sights) {
+        const len = sightLen(s), from = start + (half ? 232 : 48), to = start + (half ? DISTRICT_LEN - 34 : 214), want = sightSide(s);
+        find: for (let d = from + len / 2 - 6; d < to - len / 2 + 6; d += 4) for (const side of want ? [want] : [-1, 1]) {
+          if (tunnel(d, len) || !room(d, side, len)) continue;
+          this.plan.push({ at: d, side, half: len / 2, make: () => { const b = buildSight(s, side as -1 | 1, ROAD_W); b.group.userData.sight = 1; b.group.name = s.name; b.group.userData.front = sightFront(s); return { obj: b.group, animate: b.animate, len, side }; } });
+          break find;
+        }
+      }
+      at(start + (di === 1 ? 276 : 222), () => ({ obj: hoodGantry(hoodOf(li, 1), hoodOf(li + 1), ROAD_W), len: 1, side: 0 }));
+    }
+    const busy = (d: number) => this.plan.some((p) => Math.abs(p.at - d) < Math.max(16, (p.half ?? 0) + 4)) || (di === 0 && d > start + 70 && d < start + 250);
     for (let d = start + 25; d < start + DISTRICT_LEN - 40; d += 70) {
       if (di === 1 && d > start + 115 && d < start + 275) continue; // keep the subway clear
       if (busy(d)) continue; // never on top of a landmark or the bazaar stalls
@@ -1213,15 +1229,15 @@ export class World {
     if (CITY && di === 0) {
       // Bazaar stalls, leaving a gap wherever a landmark stands on that side.
       const marks = this.plan.filter((p) => p.at >= start && p.at < start + DISTRICT_LEN);
-      const taken = (d: number, side: number) => marks.some((p) => p.side === side && Math.abs(p.at - d) < 14);
-      for (let d = start + 80; d < start + 240; d += 7) for (const side of [-1, 1]) if (!taken(d, side)) at(d, () => ({ obj: this.bazaarStall(side), len: 6, side }));
+      const taken = (d: number, side: number) => marks.some((p) => p.side === side && Math.abs(p.at - d) < Math.max(14, (p.half ?? 0) + 5));
+      for (let d = start + 80; d < start + 190; d += 7) for (const side of [-1, 1]) if (!taken(d, side)) at(d, () => ({ obj: this.bazaarStall(side), len: 6, side }));
     }
     if (XMAS) {
       // A decorated clay Christmas tree every ~60 m, alternating sides, wherever the pavement is free.
       // Hero trees: twice as tall, string lights and a glowing star, set back so they tower over
       // the street (they stand behind the pavement, so even the bazaar gets them).
       for (let d = start + 40, k = 0; d < start + DISTRICT_LEN - 45; d += 110, k++) {
-        if (this.plan.some((p) => p.side !== undefined && Math.abs(p.at - d) < 14) || (di === 1 && d > start + 115 && d < start + 275)) continue;
+        if (this.plan.some((p) => p.side !== undefined && Math.abs(p.at - d) < Math.max(14, (p.half ?? 0) + 4)) || (di === 1 && d > start + 115 && d < start + 275)) continue;
         const side = k % 2 ? -1 : 1;
         at(d, () => this.heroTree(side), side);
       }
@@ -1237,7 +1253,7 @@ export class World {
     }
     // Overhead crossings you run under: a flyover and a ropeway, in free stretches of each level.
     // Only landmarks and other crossings block a spot (stalls and street life sit inside the pillars).
-    const free = (d: number) => !this.plan.some((p) => p.side !== undefined && Math.abs(p.at - d) < 14) && !(di === 1 && d > start + 120 && d < start + 280) && d > start + 45;
+    const free = (d: number) => !this.plan.some((p) => p.side !== undefined && Math.abs(p.at - d) < Math.max(14, (p.half ?? 0) + 5)) && !(di === 1 && d > start + 120 && d < start + 280) && d > start + 45;
     const spot = (from: number) => {
       for (let d = from; d < start + DISTRICT_LEN - 60; d += 9) if (free(d)) return d;
       return -1;
@@ -1517,7 +1533,8 @@ export class World {
       if (z < -190 || z > 20) continue;
       const reach = p.len / 2 + (p.side === 2 ? 4 : 3);
       for (const o of this.props) {
-        if (!o.visible || Math.abs(o.position.z - z) > reach) continue;
+        const ahead = o.position.z - z;
+        if (!o.visible || ahead < -reach || ahead > reach + ((p.obj.userData.front as number) ?? 0)) continue;
         const sameSide = p.side >= 2 || Math.sign(o.position.x) === p.side;
         if (!sameSide) continue;
         if (o.userData.side === undefined || p.len >= 6) o.visible = false;
@@ -1622,6 +1639,14 @@ export class World {
       } catch {
         /* a landmark that can't build here just warms later */
       }
+    }
+    if (CITY) {
+      const seen = new Set<string>();
+      for (const h of HOODS) for (const k of h.sights) if (!seen.has(k.kind)) {
+        seen.add(k.kind);
+        add(buildSight(k, sightSide(k) || 1, ROAD_W).group);
+      }
+      for (const h of HOODS) for (const n of h.shops) add(new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.1), shopMat(n)));
     }
     for (const n of Object.keys(MODEL_HEIGHT) as ModelName[]) add(model(n));
     for (const k of ['coin', 'gate', 'sale', 'fee', 'scooter', 'magnet', 'shield', 'sip', 'chasm'] as Ent['kind'][]) {
@@ -1979,20 +2004,45 @@ export class World {
     awning.position.set(-side * (w / 2 + 0.75), 2.75, 0);
     awning.rotation.z = side * 0.9;
     g.add(awning);
-    const label = pick(['CHAI', 'KIRANA', 'SWEETS', 'MOBILE', 'TAILOR', 'MEDICAL', 'PAAN', 'BOOKS', 'DOSA', 'JUICE']);
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(d * 0.7, 0.9), new THREE.MeshStandardMaterial({ map: signTexture(label, pick(['#1e2a3a', '#7a1f3d', '#0f5f4a', '#5a3d9a']), '#ffe27a'), roughness: 0.6 }));
-    sign.position.set(-side * (w / 2 + 0.02), 3.6, 0);
-    sign.rotation.y = -side * Math.PI / 2;
-    g.add(sign);
+    // Its name comes from the neighbourhood it stands in: on the wall, and on a blade sign you can read running up.
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(d * 0.74, 1.5), this.mats.white);
+    wall.position.set(-side * (w / 2 + 0.03), 3.9, 0);
+    wall.rotation.y = -side * Math.PI / 2;
+    const blade = new THREE.Mesh(new THREE.PlaneGeometry(3, 0.94), this.mats.white);
+    blade.position.set(-side * (w / 2 + 1.6), 4.5, d / 2 - 0.4);
+    for (const m of [wall, blade]) m.userData.keep = m.userData.noShadow = true;
+    g.add(wall, blade);
     // Water tank on the roof (very Indian).
     if (Math.random() < 0.7) {
       const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 1.3, 14), this.mats.tank);
       tank.position.set(rand(-w / 4, w / 4), h + 0.65, rand(-1.5, 1.5));
       g.add(tank);
     }
+    bake(g);
+    // In parkland the same plot is a stand of trees.
+    const shop = new THREE.Group(), park = new THREE.Group();
+    shop.add(...g.children);
+    for (const [x, z] of [[-side * rand(1, 2.5), -2], [side * rand(1, 4), 2.4]]) {
+      const t = R.streetTree(rand(8, 12));
+      if (t) { t.position.set(x, 0, z); park.add(t); }
+    }
+    g.add(shop, park);
+    g.userData.shop = { shop, park, signs: [wall, blade] };
     g.position.x = side * (ROAD_W / 2 + 5 + w / 2);
     g.userData.side = side;
-    return bake(g) as THREE.Group;
+    return g;
+  }
+
+  private shopNo = 0;
+  /** Dresses a plot for the neighbourhood it now stands in. */
+  private dressPlot(b: THREE.Object3D) {
+    const u = b.userData.shop as { shop: THREE.Group; park: THREE.Group; signs: THREE.Mesh[] } | undefined;
+    if (!u) return;
+    const h = hoodAt(this.travelled - b.position.z), green = !!h.green && u.park.children.length > 0;
+    u.shop.visible = !green;
+    u.park.visible = green;
+    const m = shopMat(h.shops[this.shopNo++ % h.shops.length]);
+    for (const s of u.signs) s.material = m;
   }
 
   private lamp(side: number): THREE.Group {
@@ -2614,6 +2664,7 @@ export class World {
   }
 
   private lastDt = 1 / 60;
+  private wind = 1;
 
   update(s: State, move: number, t: number, dt: number) {
     this.lastDt = dt;
@@ -2628,6 +2679,7 @@ export class World {
       if (p.position.z > 14) {
         p.position.z -= SIDE_COUNT * SEG;
         p.visible = true;
+        this.dressPlot(p);
       }
     }
     this.updateJourney(move, t);
@@ -2653,7 +2705,9 @@ export class World {
     // Sharper S-bends that swing left and right, and rolling hills that crest and dip.
     // Twisting roads ramp up with the level: gentle at first, real S-bends and crests later.
     const twist = Math.min(1, (s.level - 1) / 3);
-    BEND.value.x = Math.sin(s.distance / 95) * (0.0028 + twist * 0.0016) + Math.sin(s.distance / 37) * (0.0009 + twist * 0.0008);
+    // Each Bengaluru road bends like the real one: 100 Feet Road runs straight, Cubbon Park winds.
+    this.wind += ((CITY ? hoodAt(s.distance).curve : 1) - this.wind) * Math.min(1, dt * 0.5);
+    BEND.value.x = this.wind * Math.sin(s.distance / 95) * (0.0028 + twist * 0.0016) + this.wind * Math.sin(s.distance / 37) * (0.0009 + twist * 0.0008);
     BEND.value.y = 0.00045;
     HILL.value.set(1.3 + twist * 1.1 + Math.sin(s.distance / 300) * 0.7, s.distance, 110);
 

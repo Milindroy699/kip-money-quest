@@ -9,7 +9,7 @@ import { loadModels } from './models';
 import { loadNature } from './nature';
 import { loadRealism } from './realism';
 import { Music } from './music';
-import { DISTRICTS } from './landmarks';
+import { hoodOf } from './bengaluru';
 import { switchWorld, WORLD, WORLD_DISTRICTS, WORLDS } from './theme';
 import { World } from './world';
 
@@ -651,8 +651,8 @@ function handleEvents(s: State) {
         toast('JUMP CLEARED! 🏦', '#148a55');
         break;
       case 'levelUp': {
-        const names = WORLD_DISTRICTS[WORLD] ?? DISTRICTS;
-        const d = names[(e.amount! - 1) % names.length];
+        const names = WORLD_DISTRICTS[WORLD];
+        const d = names ? names[(e.amount! - 1) % names.length] : hoodOf(e.amount! - 1);
         window.setTimeout(() => banner(`LEVEL ${e.amount}`, `${d.emoji} ${d.name}`), 900);
         break;
       }
