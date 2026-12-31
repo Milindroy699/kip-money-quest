@@ -400,7 +400,7 @@ function start() {
     /* ignore */
   }
   // No pausing tip cards: concepts arrive as short nudges the first time you meet them (see nudge()).
-  game = createGame(seed, !!params.has('walk'));
+  game = createGame(seed, !!params.has('walk'), WORLD === 'forest');
   runT = 0;
   hintStep = 0;
   try {
@@ -1322,7 +1322,7 @@ function frame(now: number) {
     // Attract mode: behind the menus, Kip plays the real game on autopilot.
     if (!attract || attract.over) {
       world.clear();
-      attract = createGame(seed + 7);
+      attract = createGame(seed + 7, false, WORLD === 'forest');
     }
     const before = attract.distance;
     autopilot(attract);

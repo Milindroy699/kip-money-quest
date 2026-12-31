@@ -5,7 +5,7 @@
  * catch up; FEE bars can be jumped. The Melt catches you if the gap closes.
  */
 export type Lane = -1 | 0 | 1;
-export type Kind = 'chasm' | 'coin' | 'gate' | 'sale' | 'fee' | 'scooter' | 'magnet' | 'shield' | 'sip';
+export type Kind = 'chasm' | 'break' | 'coin' | 'gate' | 'sale' | 'fee' | 'scooter' | 'magnet' | 'shield' | 'sip';
 export type Booster = 'magnet' | 'shield' | 'sip';
 
 export interface Ent {
@@ -27,6 +27,8 @@ export interface Ent {
   len?: number;
   /** Kip is already jumping over it. */
   hopped?: boolean;
+  /** Traffic that rolled into a break in the path. */
+  dropped?: boolean;
   /** A visual variant (colour etc.). */
   variant: number;
   /** INVEST gates: which investment this gate is. */
@@ -101,6 +103,13 @@ export const GROWTH_RATE = 0.004;
 export const JUMP_TIME = 0.62;
 export const LEAP_TIME = 1.5;
 export const JUMP_HEIGHT = 1.5;
+/** The temple path (forest) has breaks right across it: a normal jump clears one, missing it costs a hidden fee. */
+export const BREAK_LEN = 3.8;
+/** Where breaks fall in each level (metres in). Level 1 waits until FEE bars have taught the jump; the covered stretch stays whole. */
+const breakSpots = (li: number) => (li === 0 ? [225, 315] : li % 3 === 1 ? [70, 285] : [80, 180, 300]);
+const nextBreak = (from: number) => {
+  for (let li = Math.floor(from / LEVEL_LEN); ; li++) for (const d of breakSpots(li)) if (li * LEVEL_LEN + d > from) return li * LEVEL_LEN + d;
+};
 const VIEW = 130;
 
 export interface State {
@@ -138,6 +147,8 @@ export interface State {
   ents: Ent[];
   nextRowAt: number;
   nextGateAt: number;
+  /** The next break in the path (Infinity where the world has none). */
+  nextBreakAt: number;
   nextId: number;
   events: Ev[];
   rng: () => number;
@@ -182,7 +193,7 @@ export function dailySeed(now = new Date()): number {
   return ist.getUTCFullYear() * 10000 + (ist.getUTCMonth() + 1) * 100 + ist.getUTCDate();
 }
 
-export function createGame(seed: number, walkthrough = false): State {
+export function createGame(seed: number, walkthrough = false, breaks = false): State {
   const s: State = {
     time: 0,
     speed: 16,
@@ -206,6 +217,7 @@ export function createGame(seed: number, walkthrough = false): State {
     ents: [],
     nextRowAt: 14,
     nextGateAt: 52,
+    nextBreakAt: breaks ? nextBreak(0) : Infinity,
     nextId: 1,
     events: [],
     rng: createRng(seed),
@@ -293,6 +305,18 @@ function spawnRow(s: State) {
   if (Math.abs(s.nextRowAt - (levelEnd - 40)) < 10) {
     s.nextRowAt = levelEnd - 40 + 10;
     return;
+  }
+  if (s.nextRowAt >= s.nextBreakAt) {
+    // A break right across the path. Kip can't jump again in mid-air, so it stands a full jump clear
+    // of whatever came before and after it, with coins leading up to it.
+    const hop = (17 + 16 * progress) * JUMP_TIME, pos = s.nextRowAt + hop + 6;
+    s.nextBreakAt = nextBreak(pos + 40);
+    if (levelEnd - pos > 85) {
+      for (let i = 0; i < 4; i++) add(s, 'coin', lane, pos - 5 - i * 2.4 - s.distance);
+      add(s, 'break', 0, pos - s.distance);
+      s.nextRowAt = pos + BREAK_LEN + Math.max(9, hop);
+      return;
+    }
   }
   if (s.nextRowAt >= s.nextGateAt) {
     // An INVEST gate, with a short trail of coins leading into it.
@@ -388,7 +412,7 @@ function drive(s: State, dt: number) {
     const nose = e.z + reach(e);
     const edge = Math.ceil((s.distance + e.z + 0.01) / LEVEL_LEN) * LEVEL_LEN - s.distance;
     const open = Math.abs(edge + s.distance - s.openAt) < 1 ? s.openLane : null;
-    const inLane = (o: Ent, lane: number) => o !== e && !o.done && o.kind !== 'coin' && o.kind !== 'chasm' && (o.lane === lane || Math.abs((o.x ?? o.lane) - lane) < 0.6);
+    const inLane = (o: Ent, lane: number) => o !== e && !o.done && o.kind !== 'coin' && o.kind !== 'chasm' && o.kind !== 'break' && (o.lane === lane || Math.abs((o.x ?? o.lane) - lane) < 0.6);
     const next = (lane: number) => s.ents.reduce<Ent | null>((a, o) => (inLane(o, lane) && o.z > e.z && (!a || o.z < a.z) ? o : a), null);
     /** How fast it may go and still stop (or match speed) behind o. */
     const behind = (o: Ent | null) => {
@@ -494,6 +518,8 @@ export function step(s: State, dtRaw: number) {
   s.gap -= (0.018 + 0.03 * progress + Math.min(s.pocket, 150) * 0.00012) * dt;
 
   drive(s, dt);
+  // Only Kip can jump: logs and boulders roll into a break in the path.
+  for (const b of s.ents) if (b.kind === 'break') for (const e of s.ents) if (e.speed && !e.done && e.z < b.z && e.z + (e.len ?? 1) * 0.6 > b.z) e.done = e.dropped = true;
   const airborne = jumpHeight(s) > 0.55;
   for (const e of s.ents) {
     if (e.done) {
@@ -501,6 +527,17 @@ export function step(s: State, dtRaw: number) {
       continue;
     }
     e.z -= move - (e.v ?? 0) * dt;
+    if (e.kind === 'break') {
+      if (e.z < 0.3 - BREAK_LEN) e.done = true;
+      else if (e.z < 0 && jumpHeight(s) < 0.2) {
+        // Missed it: the stones go, the fee bites, and Kip scrambles out the far side.
+        e.done = true;
+        hit(s, 'fee');
+        s.stunT = 0;
+        s.jumpT = JUMP_TIME;
+      }
+      continue;
+    }
     // Long things stay solid all the way past Kip, so swerving into a bus's side is a crash too.
     const tail = e.kind === 'scooter' ? 0.3 + (e.len ?? 1.2) : 0.7;
     if (e.z > 0.7 || e.z < -tail) continue;
@@ -634,7 +671,7 @@ export function autopilot(s: State) {
   const value = (l: Lane) => {
     let v = l === s.lane ? 0.5 : 0;
     for (const e of ahead) {
-      if (e.lane !== l) continue;
+      if (e.lane !== l || e.kind === 'break') continue;
       const near = 1 / (1 + e.z * 0.15);
       if (e.kind === 'coin') v += 1 * near;
       else if (e.kind === 'gate') v += (s.pocket > 0 ? 6 : 1) * near;
@@ -646,6 +683,7 @@ export function autopilot(s: State) {
   const best = lanes.reduce((a, b) => (value(b) > value(a) ? b : a), s.lane);
   if (best < s.lane && Math.abs(s.laneX - s.lane) < 0.2) input(s, 'left');
   else if (best > s.lane && Math.abs(s.laneX - s.lane) < 0.2) input(s, 'right');
+  if (ahead.some((e) => e.kind === 'break' && e.z < 3 && e.z > 0)) input(s, 'jump');
   if (ahead.some((e) => (e.kind === 'fee' || (e.kind === 'scooter' && JUMPABLE.has(VEHICLES[e.variant % VEHICLES.length]))) && e.lane === s.lane && e.z < 4.5 && e.z > 1.5)) input(s, 'jump');
 }
 

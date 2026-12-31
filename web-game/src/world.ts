@@ -11,7 +11,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 import { KIP3D, Kip3D } from './kip3d';
-import { type Ent, JUMP_TIME, LEAP_TIME, jumpHeight, jumpNeed, LANE_W, SPOTS, type State, VEHICLES, JUMPABLE, STOP_LINE, STUN } from './game';
+import { type Asset, ASSETS, BREAK_LEN, type Ent, JUMP_TIME, LEAP_TIME, jumpHeight, jumpNeed, LANE_W, SPOTS, type State, VEHICLES, JUMPABLE, STOP_LINE, STUN } from './game';
 import { hasModel, model, vehicle, MODEL_HEIGHT, type ModelName } from './models';
 import { buildSight, hoodAt, hoodGantry, hoodOf, HOODS, shopMat, sightFront, sightLen, sightSide } from './bengaluru';
 import { buildLandmark, PAIRS, DISTRICT_LEN, DISTRICTS, districtGate, sign, standee, type LandmarkKind, type PropArt } from './landmarks';
@@ -1660,6 +1660,10 @@ export class World {
     if (!CITY) {
       // Every themed lane-thing, crossing and tunnel bay, so none compiles mid-run.
       for (let v = 0; v < VEHICLES.length; v++) add(this.make('scooter', v));
+      if (FOREST && NATURE) {
+        add(this.make('break', 0));
+        for (const a of Object.keys(ASSETS)) add(this.make('gate', 0, a));
+      }
       add(FOREST ? this.passage('in') : B.caveBay('in', ROAD_W));
       add((natureCrossing(WORLD as Wild, ROAD_W) ?? (FOREST ? B.ropeBridge(ROAD_W) : B.ribArch(ROAD_W))).obj);
       add((FOREST ? B.logArch(ROAD_W) : B.rockArch(ROAD_W)).obj);
@@ -1895,7 +1899,7 @@ export class World {
   /** Where the realistic roadside must stand clear: jump gaps, landmarks, tunnels. */
   private natureBlocks(): Block[] {
     const out: Block[] = [];
-    for (const e of this.ents.values()) if (e.userData.gap && e.visible) out.push({ z0: e.position.z - 14, z1: e.position.z + 3, side: 0, reach: 1e3 });
+    for (const e of this.ents.values()) if (e.userData.gap && e.visible) out.push(e.userData.gap > 5 ? { z0: e.position.z - 14, z1: e.position.z + 3, side: 0, reach: 1e3 } : { z0: e.position.z - e.userData.gap - 1, z1: e.position.z + 2.8, side: 0, reach: ROAD_W / 2 + 3.4 });
     for (const p of this.placed) {
       const z = p.obj.position.z;
       if (z < -230 || z > 30) continue;
@@ -2222,6 +2226,15 @@ export class World {
     return m;
   }
 
+  /** Opens the ground over a gap (its near edge at z = 0): what lies below shows through. */
+  private hole(w: number, d: number) {
+    const hole = new THREE.Mesh(new THREE.PlaneGeometry(w, d, Math.ceil(w / 4), Math.ceil(d / 3)), HOLE_MAT);
+    hole.rotation.x = -Math.PI / 2;
+    hole.position.set(0, 0.02, -d / 2);
+    hole.renderOrder = -1;
+    hole.userData.noShadow = true;
+    return hole;
+  }
   private make(kind: Ent['kind'], variant: number, label = ''): THREE.Object3D {
     // Reuse like for like: building one mid-run (new shapes and textures to upload) is a visible hitch.
     const key = kind === 'scooter' ? `scooter${VEHICLES[variant % VEHICLES.length]}${variant % VEHICLES.length === 4 ? 'b' : ''}` : kind === 'gate' || kind === 'chasm' ? kind + label : kind;
@@ -2261,10 +2274,15 @@ export class World {
         g.add(coin);
         break;
       }
+      case 'break': {
+        g.add(this.hole(ROAD_W + 4.8, BREAK_LEN), T.pathBreak(ROAD_W));
+        g.userData.gap = BREAK_LEN;
+        break;
+      }
       case 'gate': {
         const w = LANE_W * 0.95;
         // Each investment kind has its own portico (blender/parts/gate_<kind>.json); F&O glows red.
-        const bank = (hasModel(('gate_' + label) as ModelName) ? model(('gate_' + label) as ModelName) : null) ?? model('gate_bank');
+        const bank = (FOREST && NATURE ? T.vaultDoor(label, ASSETS[label as Asset]?.label ?? 'BANK FD') : null) ?? (hasModel(('gate_' + label) as ModelName) ? model(('gate_' + label) as ModelName) : null) ?? model('gate_bank');
         if (bank) {
           // INVEST gate as a little bank portico (blender/parts/gate_bank.json); the green glow stays
           // so it still reads as "run through me" at a glance.
@@ -2291,6 +2309,10 @@ export class World {
         break;
       }
       case 'sale': {
+        if (FOREST && NATURE) {
+          g.add(T.lootStall());
+          break;
+        }
         const cart = new THREE.Mesh(new RoundedBoxGeometry(1.9, 1.1, 1.3, 2, 0.15), this.mats.wood);
         cart.position.y = 0.95;
         g.add(cart);
@@ -2314,6 +2336,10 @@ export class World {
         break;
       }
       case 'fee': {
+        if (FOREST && NATURE) {
+          g.add(T.tollWall());
+          break;
+        }
         const rope = CITY ? model('fee_casino') : null; // the wild worlds use the plain toll barrier
         if (rope) {
           // FEE hurdle as a casino velvet-rope entry with a neon sign (blender/parts/fee_casino.json).
@@ -2337,19 +2363,19 @@ export class World {
         if (!CITY) {
           // Forest: the trail runs out along a snapped bough, the next bough waits across the gap.
           // Desert: a canyon crack with a sandworm's maw turning at the bottom.
-          const hole = new THREE.Mesh(new THREE.PlaneGeometry(34, 11), HOLE_MAT);
-          hole.rotation.x = -Math.PI / 2;
-          hole.position.set(0, 0.02, -5.5);
-          hole.renderOrder = -1;
-          hole.userData.noShadow = true;
-          g.add(hole);
+          g.add(this.hole(34, 11));
           if (FOREST) g.add(B.forestChasm(ROAD_W));
           else {
             const c = B.desertChasm(ROAD_W);
             g.add(c.obj);
             g.userData.anim = (t: number) => c.animate(t);
           }
-          for (const sx of [-1, 1]) {
+          if (FOREST && NATURE) for (const sx of [-1, 1]) {
+            const post = T.templePost(7.4);
+            post.position.set(sx * (ROAD_W / 2 + 1.5), 0, 7);
+            g.add(post);
+          }
+          else for (const sx of [-1, 1]) {
             const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 7, 0.5), B.clay(FOREST ? 0x5c4030 : 0x8a3f22, 0.9));
             post.position.set(sx * (ROAD_W / 2 + 0.7), 3.5, 7);
             g.add(post);
@@ -2357,19 +2383,14 @@ export class World {
           const board = sign('EMERGENCY FUND JUMP', '#b8452c', '#fff4dc', ROAD_W + 1.2, 2, { sub: `SAVE ₹${label} THIS STAGE TO CLEAR IT` });
           board.position.set(0, 6.6, 7);
           g.add(board);
-          g.userData.gap = true;
+          g.userData.gap = 11;
           break;
         }
         if (hasModel('flyover_break')) {
           // The broken flyover (blender/scripts/build_flyover.py): torn deck ends, rebar, a snapped
           // pillar and a little city 22 m below. A "hole" drawn right after the ground clears the
           // depth over the gap, so the city shows through the road instead of being hidden by it.
-          const hole = new THREE.Mesh(new THREE.PlaneGeometry(34, 11), HOLE_MAT);
-          hole.rotation.x = -Math.PI / 2;
-          hole.position.set(0, 0.02, -5.5);
-          hole.renderOrder = -1;
-          hole.userData.noShadow = true;
-          g.add(hole);
+          g.add(this.hole(34, 11));
           const piece = model('flyover_break');
           if (piece) g.add(piece);
           for (const sx of [-1, 1]) {
@@ -2386,7 +2407,7 @@ export class World {
           line.position.set(0, 0.04, STOP_LINE - 0.45);
           line.userData.noShadow = true;
           g.add(line);
-          g.userData.gap = true;
+          g.userData.gap = 11;
           break;
         }
         // Fallback (models not loaded): a ramp, a dark gap and the far side.
@@ -2530,11 +2551,17 @@ export class World {
   private fling(o: THREE.Object3D, e: Ent, s: State) {
     const side = Math.sign(e.lane - s.laneX) || Math.sign(e.lane) || (Math.random() < 0.5 ? -1 : 1);
     const light = e.kind !== 'scooter' || (!CITY && JUMPABLE.has(VEHICLES[e.variant % VEHICLES.length]));
+    if (e.dropped) {
+      this.flung.push({ o, v: new THREE.Vector3(0, 0, -3.2), spin: new THREE.Vector3(-3.5, 0, 0), g: 22, life: 1.1 });
+      return;
+    }
     this.flung.push(light
       ? { o, v: new THREE.Vector3(side * rand(5, 8), rand(6, 8), -rand(9, 13)), spin: new THREE.Vector3(-rand(5, 9), rand(-4, 4), -side * rand(3, 7)), g: 20, life: 1.1 }
       : { o, v: new THREE.Vector3(side * 8.5, 2.4, -17), spin: new THREE.Vector3(0, -side * 0.75, -side * 0.12), g: 16, life: 1.25 });
   }
   private flying(dt: number, move: number) {
+    const pits: number[] = [];
+    if (this.flung.length) for (const o of this.ents.values()) if (o.userData.kind === 'break') pits.push(o.position.z + move);
     let edge: number | null = null; // where the road ends, if a gap is in view
     if (this.flung.length) for (const o of this.ents.values()) if (o.userData.kind === 'chasm') edge = Math.max(edge ?? -Infinity, o.position.z + move);
     for (const f of this.flung) {
@@ -2550,7 +2577,7 @@ export class World {
         f.v.x *= Math.exp(-6 * dt);
         f.spin.y *= Math.exp(-6 * dt);
       }
-      const over = edge !== null && f.o.position.z < edge && f.o.position.z > edge - 11;
+      const over = edge !== null && f.o.position.z < edge && f.o.position.z > edge - 11 || pits.some((z) => f.o.position.z < z + 0.6 && f.o.position.z > z - BREAK_LEN) || f.o.position.y < -0.6;
       if (f.o.position.y < 0 && !over) {
         f.o.position.y = 0;
         f.v.y = Math.abs(f.v.y) * 0.35;
@@ -2688,9 +2715,9 @@ export class World {
     // Nothing from the street may stand over the broken flyover's gap (it's open air down there).
     for (const e of this.ents.values()) {
       if (!e.userData.gap || !e.visible) continue;
-      const z0 = e.position.z - 12.5, z1 = e.position.z + 1.5;
-      for (const p of this.props) if (p.position.z > z0 && p.position.z < z1) p.visible = false;
-      for (const p of this.placed) if (p.obj.position.z > z0 - p.len / 2 && p.obj.position.z < z1 + p.len / 2) p.obj.visible = false;
+      const deep = e.userData.gap > 5, z0 = e.position.z - e.userData.gap - 1.5, z1 = e.position.z + (deep ? 1.5 : 3);
+      for (const p of this.props) if (p.position.z > z0 - (deep ? 0 : 2) && p.position.z < z1 + (deep ? 0 : 2) && (deep || Math.abs(p.position.x) < 9)) p.visible = false;
+      for (const p of this.placed) if ((deep || p.len < 7) && p.obj.position.z > z0 - p.len / 2 && p.obj.position.z < z1 + p.len / 2) p.obj.visible = false;
     }
     for (const o of this.overhead) {
       o.position.z += move;
@@ -2750,7 +2777,7 @@ export class World {
     // Things on the road.
     const live = new Set<number>();
     for (const e of s.ents) {
-      if (e.done && e.kind !== 'gate' && e.kind !== 'chasm') {
+      if (e.done && e.kind !== 'gate' && e.kind !== 'chasm' && e.kind !== 'break') {
         const hitObj = e.kind === 'scooter' || e.kind === 'fee' || e.kind === 'sale' ? this.ents.get(e.id) : undefined;
         if (hitObj) {
           this.ents.delete(e.id);
@@ -2838,7 +2865,7 @@ export class World {
     this.kip.sprite.material.color.setHex(s.hurtT > 0 && Math.floor(t * 20) % 2 ? 0xff8888 : 0xffffff);
     this.kipShadow.position.x = kx + km.x * 0.5;
     this.kipShadow.scale.set(Math.max(0.2, 1 - jy * 0.25) * km.sx, Math.max(0.2, 1 - jy * 0.25), 1);
-    this.kipShadow.visible = !end;
+    this.kipShadow.visible = !end && !s.ents.some((e) => e.kind === 'break' && e.z < 0.2 && e.z > -BREAK_LEN);
     if (this.kip3d) {
       const total = s.leap ? LEAP_TIME : JUMP_TIME;
       const hurt = s.hurtT > 0.15;

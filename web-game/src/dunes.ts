@@ -302,18 +302,20 @@ export function slotWalls(tex: { map: THREE.Texture; normal: THREE.Texture }, en
 let slotRock: THREE.MeshStandardMaterial | null = null;
 
 /** The sheer sides of the jump gap (z 0 to -11): ledges and buttresses of real rock, 26 m down. */
-let gorgeGeo: THREE.BufferGeometry | null = null;
+const gorgeGeos = new Map<string, THREE.BufferGeometry>();
 let gorgeMat: THREE.MeshStandardMaterial | null = null;
-export function gorge(tex: { map: THREE.Texture; normal: THREE.Texture }, mossy: boolean) {
-  if (!gorgeGeo) {
+export function gorge(tex: { map: THREE.Texture; normal: THREE.Texture }, mossy: boolean, half = 20, gap = 11, deep = 26) {
+  const key = `${half}|${gap}`;
+  let geo = gorgeGeos.get(key);
+  if (!geo) {
     const parts: THREE.BufferGeometry[] = [];
     // [origin x, z, direction along the wall, outward normal]: far wall, near wall, two ends.
-    for (const [ox, oz, dx, dz, nx, nz, len] of [[-22, -11, 1, 0, 0, 1, 44], [22, 0, -1, 0, 0, -1, 44], [-20, 1, 0, -1, 1, 0, 13], [20, -12, 0, 1, -1, 0, 13]]) {
+    for (const [ox, oz, dx, dz, nx, nz, len] of [[-half - 2, -gap, 1, 0, 0, 1, half * 2 + 4], [half + 2, 0, -1, 0, 0, -1, half * 2 + 4], [-half, 1, 0, -1, 1, 0, gap + 2], [half, -gap - 1, 0, 1, -1, 0, gap + 2]]) {
       const pos: number[] = [], uv: number[] = [], idx: number[] = [], U = Math.round(len * 1.4), Vn = 26;
       for (let r = 0; r <= Vn; r++) for (let c = 0; c <= U; c++) {
-        const a = (c / U) * len, y = -(r / Vn) * 26, k = ox + dx * a + oz * 3;
+        const a = (c / U) * len, y = -(r / Vn) * deep, k = ox + dx * a + oz * 3;
         const bed = 0.5 * Math.sin(y * 1.9 + 0.5 * Math.sin(k * 0.4)) + 0.25 * Math.sin(y * 4.3 + k * 0.2);
-        const out = Math.min(1, -y * 0.8) * (0.55 + bed * 0.55 + 0.7 * Math.sin(k * 0.55) + 0.3 * Math.sin(k * 1.7 + y * 0.15)) + -y * 0.045;
+        const out = (gap < 6 ? 0.1 : 1) * Math.min(1, -y * 0.8) * (0.55 + bed * 0.55 + 0.7 * Math.sin(k * 0.55) + 0.3 * Math.sin(k * 1.7 + y * 0.15)) + -y * 0.045 * Math.min(1, gap / 11);
         pos.push(ox + dx * a + nx * out, y, oz + dz * a + nz * out);
         uv.push(a / 3, y / 3);
         if (r && c) { const q = r * (U + 1) + c, p = q - U - 1; idx.push(p - 1, q - 1, p, p, q - 1, q); }
@@ -325,9 +327,9 @@ export function gorge(tex: { map: THREE.Texture; normal: THREE.Texture }, mossy:
       g.computeVertexNormals();
       parts.push(g);
     }
-    gorgeGeo = mergeGeometries(parts)!;
+    gorgeGeos.set(key, (geo = mergeGeometries(parts)!));
   }
-  const m = new THREE.Mesh(gorgeGeo, (gorgeMat ??= rockMaterial(tex, mossy)));
+  const m = new THREE.Mesh(geo, (gorgeMat ??= rockMaterial(tex, mossy)));
   m.userData.keep = true;
   return m;
 }
