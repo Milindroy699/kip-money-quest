@@ -528,3 +528,5 @@ body:has(#jump-warn:not(.hidden)) .hint { top: calc(env(safe-area-inset-top) + 2
 .world-pick button span { font-size: 17px; }
 .world-pick button.on { background: #f6c94c; color: #154b53; box-shadow: 0 3px 0 #b8902a; }
 @media (max-aspect-ratio: 1/1) { .world-pick { max-width: none; } .world-pick button { font-size: 13px; padding: 7px 2px; } }
+
+#pocket, #banked { display: inline-block; }

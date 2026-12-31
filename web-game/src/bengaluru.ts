@@ -6,8 +6,9 @@
  */
 import * as THREE from 'three';
 import { bake } from './bake';
+import { bevelBox } from './bevel';
 import { canvasTex, DISTRICT_LEN } from './landmarks';
-import { streetTree } from './realism';
+import { CAUSTIC, CLOCK, NOISE, patch, streetTree } from './realism';
 
 type SightKind = 'lake' | 'office' | 'mall' | 'pub' | 'eatery' | 'metro' | 'tower' | 'vidhana' | 'library' | 'park' | 'stadium' | 'glasshouse' | 'temple';
 export interface Sight { kind: SightKind; name: string; sub: string; color?: string }
@@ -187,6 +188,8 @@ function add(g: THREE.Object3D, geo: THREE.BufferGeometry, m: THREE.Material, x:
 }
 /** A box standing on `y`, its texture laid in metres so bricks and panes keep their size. */
 function block(g: THREE.Object3D, w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0, tile = 4) {
+  const thin = Math.min(w, h, d);
+  if (thin > 0.28) return add(g, bevelBox(w, h, d, Math.min(0.06, thin * 0.14), tile), m, x, y + h / 2, z);
   const geo = new THREE.BoxGeometry(w, h, d), uv = geo.attributes.uv as THREE.BufferAttribute;
   const face = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
   for (let i = 0; i < 24; i++) { const [a, b] = face[(i / 4) | 0]; uv.setXY(i, (uv.getX(i) * a) / tile, (uv.getY(i) * b) / tile); }
@@ -423,10 +426,26 @@ const BUILD: Partial<Record<SightKind, (g: THREE.Group, s: Sight) => Built>> = {
   },
 };
 
+const lakeMat = () => mat('water', () => {
+  const m = new THREE.MeshStandardMaterial({ color: 0x2f6f7a, roughness: 0.09, metalness: 0.45, envMapIntensity: 1.7 });
+  patch(m, 'lake', (sh) => {
+    sh.uniforms.uClock = CLOCK.time;
+    sh.vertexShader = 'varying vec2 vLk;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vLk = position.xz;');
+    sh.fragmentShader = 'varying vec2 vLk; uniform float uClock;\n' + NOISE + CAUSTIC + sh.fragmentShader
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { float t = uClock; vec2 p = vLk * vec2(1.6, 1.1); float e = 0.1;
+          #define LK(q) (rNoise(q + vec2(t * 0.5, t * 0.3)) * 0.65 + rNoise(q * 2.7 - vec2(t * 0.7, -t * 0.4)) * 0.35)
+          float h = LK(p); vec2 g = vec2(LK(p + vec2(e, 0.0)) - h, LK(p + vec2(0.0, e)) - h) / e * 0.13 / (1.0 + length(vViewPosition) * 0.03);
+          normal = normalize(normal + (viewMatrix * vec4(-g.x, 0.0, -g.y, 0.0)).xyz); }`)
+      .replace('#include <opaque_fragment>', `outgoingLight += vec3(0.32, 0.5, 0.42) * caustic(vLk * 1.1, uClock) * smoothstep(8.0, 0.0, 17.0 - vLk.x) * 0.35;
+        #include <opaque_fragment>`);
+  });
+  return m;
+});
 /** Water with the sky in it, a stone bund and railing, rain trees behind, and boats going round. */
 function lake(g: THREE.Group, s: Sight): { animate: (t: number) => void } {
   const L = 38, D = 34, st = granite();
-  const water = add(g, new THREE.PlaneGeometry(D, L).rotateX(-Math.PI / 2), mat('water', () => new THREE.MeshStandardMaterial({ color: 0x2f6f7a, roughness: 0.09, metalness: 0.45, envMapIntensity: 1.7 })), -D / 2, 0.42, 0);
+  const water = add(g, new THREE.PlaneGeometry(D, L).rotateX(-Math.PI / 2), lakeMat(), -D / 2, 0.42, 0);
   water.userData.keep = water.userData.noShadow = true;
   block(g, 0.7, 0.55, L + 1, st, 0, 0, 0);
   for (const z of [-L / 2, L / 2]) block(g, D, 0.55, 0.7, st, -D / 2, 0, z);

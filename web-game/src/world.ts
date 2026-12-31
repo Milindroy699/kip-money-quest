@@ -16,6 +16,8 @@ import { hasModel, model, vehicle, MODEL_HEIGHT, type ModelName } from './models
 import { buildSight, hoodAt, hoodGantry, hoodOf, HOODS, shopMat, sightFront, sightLen, sightSide } from './bengaluru';
 import { buildLandmark, PAIRS, DISTRICT_LEN, DISTRICTS, districtGate, sign, standee, type LandmarkKind, type PropArt } from './landmarks';
 import { bake } from './bake';
+import { depthTwin, LensPass, litSprite, softFoot, Motes } from './fx';
+import { mountains } from './terrain';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
@@ -40,6 +42,8 @@ const XMAS = CITY && // no snow in the jungle
   const d = new Date();
   return (d.getMonth() === 11 && d.getDate() >= 15) || (d.getMonth() === 0 && d.getDate() <= 6);
 })();
+/** Colour of what Kip's feet kick up. */
+const DUST = DESERT ? new THREE.Color(0.95, 0.62, 0.36) : FOREST ? new THREE.Color(0.42, 0.4, 0.2) : new THREE.Color(0.6, 0.52, 0.5);
 const ANDROID = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
 /** Budget phones (few cores or little memory): start at the lightest settings. */
 const LOW_END =
@@ -478,6 +482,7 @@ const WATER_FS = `uniform sampler2D tDiffuse; uniform vec3 color; uniform float 
 varying vec4 vUv; varying vec3 vW; varying float vDist;
 ${R.NOISE}
 ${R.SKY_GLSL}
+${R.CAUSTIC}
 float wave(vec2 p){ float t = uTime;
   return rNoise(p * vec2(0.9, 0.55) + vec2(t * 0.25, t * 0.75)) * 0.55 + rNoise(p * vec2(2.3, 1.5) + vec2(-t * 0.4, t * 1.3)) * 0.3 + rNoise(p * vec2(6.0, 4.0) + vec2(t * 0.6, t * 2.1)) * 0.15; }
 void main(){
@@ -504,6 +509,7 @@ void main(){
   float fres = 0.04 + 0.96 * pow(1.0 - clamp(dot(-V, n), 0.0, 1.0), 4.0);
   // Clear at the edge (stones show through), bottle-green in the middle.
   vec3 bed = mix(vec3(0.17, 0.13, 0.07), vec3(0.08, 0.1, 0.05), rFbm(p * 1.7)) ;
+  bed += vec3(0.42, 0.46, 0.24) * caustic(p * 1.3 + n.xz * 0.5, uTime) * calm; // sunlight netted on the stones
   vec3 deep = vec3(0.012, 0.055, 0.045);
   vec3 body = mix(bed, deep, smoothstep(0.0, 3.4, off));
   vec3 col = mix(body, refl, clamp(fres * 1.15, 0.12, 0.96));
@@ -617,7 +623,8 @@ export class World {
   private overhead: THREE.Object3D[] = [];
   private ents = new Map<number, THREE.Object3D>();
   private pools: Record<string, THREE.Object3D[]> = {};
-  private sparks: { m: THREE.Sprite; v: THREE.Vector3; life: number }[] = [];
+  private motes = new Motes();
+  private lens!: LensPass;
   private sparkMat: THREE.SpriteMaterial;
   private shake = 0;
   /** Run intro: 0 = camera in front of Kip, 1 = behind him (normal play). */
@@ -929,7 +936,7 @@ export class World {
 
     // Distant skyline: domes and towers against the sunset.
     const skyline = R.buildHorizon();
-    s.add(skyline);
+    s.add(skyline, mountains(MOBILE));
 
     // Street: buildings, lamps and trees on both sides, bunting overhead; all recycled as you run.
     const clayRoadside = CITY || !NATURE;
@@ -999,7 +1006,9 @@ export class World {
 
     // Kip (running, from behind) and The Melt (chasing).
     this.kip = new SheetSprite(`kip_run_sheet.webp?v=${__BUILD__}`, 6, 3, 18, 22, 1.75, 268 / 360);
-    s.add(this.kip.sprite);
+    litSprite(this.kip.sprite.material, 6, 3);
+    depthTwin(this.kip.sprite);
+    s.add(this.kip.sprite, this.motes.points);
     this.kipBackW = this.kip.sprite.scale.x;
     this.kipH = this.kip.sprite.scale.y;
     if (KIP3D) {
@@ -1009,9 +1018,11 @@ export class World {
     const front = new THREE.TextureLoader().load('kip_front.webp');
     front.colorSpace = THREE.SRGBColorSpace;
     this.kipFront = new THREE.Sprite(new THREE.SpriteMaterial({ map: front, transparent: true, depthWrite: false }));
+    litSprite(this.kipFront.material, 1, 1);
     this.kipFront.center.set(0.5, 0);
     this.kipFront.scale.set(1.75 * (242 / 354), 1.75, 1);
     this.kipFront.visible = false;
+    depthTwin(this.kipFront);
     s.add(this.kipFront);
     this.kipShadow = new THREE.Mesh(
       new THREE.CircleGeometry(0.55, 24),
@@ -1022,6 +1033,8 @@ export class World {
     s.add(this.kipShadow);
     this.melt = new SheetSprite(`melt_chase_sheet.webp?v=${__BUILD__}`, 6, 4, 24, 12, 2.6, 1.595);
     this.melt.sprite.material.opacity = 0.95;
+    const m = this.melt.sprite, sink = [softFoot(m.material, m, 4), softFoot(depthTwin(m), m, 4)];
+    m.onBeforeRender = () => sink.forEach((f) => f());
     s.add(this.melt.sprite);
 
     const dot = canvasTexture(64, 64, (g) => {
@@ -1124,7 +1137,12 @@ export class World {
     // Post: bloom on the bright bits (coins, gates, lamps, the sun), then a warm poster-like grade.
     // Multisampled HDR target on desktop. Not on phones: every post pass would resolve it again (4-5 ms a frame).
     this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: MOBILE || LOW_END ? 0 : 4 }));
+    // One depth texture each: the composer's second buffer is a clone, and a cloned texture shares its
+    // memory, so a pass would read the very depth it is drawing over (a black screen, on phones only).
+    for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) rt.depthTexture = new THREE.DepthTexture(4, 4);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.lens = new LensPass(this.camera);
+    this.composer.addPass(this.lens);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.22, 0.5, 1.0);
     this.composer.addPass(this.bloom);
     this.speedPass = new ShaderPass(SpeedShader);
@@ -1583,6 +1601,7 @@ export class World {
     const ratio = q >= 4 ? this.baseRatio : q === 3 ? Math.min(this.baseRatio, 1.25) : 1;
     this.renderer.setPixelRatio(ratio);
     this.composer.setPixelRatio(ratio);
+    this.lens.ao = q >= 3;
     this.bloom.enabled = q >= 3;
     this.rays.enabled = q >= 4; // phones start at 3, so shafts only appear if there's headroom
     this.speedPass.enabled = q >= 2;
@@ -1687,10 +1706,11 @@ export class World {
     }
     // Render once with every post effect on (bloom, sun shafts, speed blur), so none of them
     // compiles its shader mid-run when the quality governor switches it on later.
-    const was = [this.bloom.enabled, this.rays.enabled, this.speedPass.enabled];
-    this.bloom.enabled = this.rays.enabled = this.speedPass.enabled = true;
+    const was = [this.bloom.enabled, this.rays.enabled, this.speedPass.enabled], ao = this.lens.ao;
+    this.lens.ao = this.lens.enabled = this.bloom.enabled = this.rays.enabled = this.speedPass.enabled = true;
     this.composer.render();
     [this.bloom.enabled, this.rays.enabled, this.speedPass.enabled] = was;
+    this.lens.ao = ao;
     if (this.water && waterWas) [this.water.real.visible, this.water.fake.visible] = waterWas;
     this.scene.remove(g);
   }
@@ -1784,8 +1804,12 @@ export class World {
     if (!air && m.wasAir) {
       m.sq = -0.26; // land: knees bend, body squashes, and recovers with a little rebound
       m.sqV = -0.6;
+      this.dust(16, kx, s.speed, 2.6);
     }
     m.wasAir = air;
+    const foot = Math.floor(m.stride / 9);
+    if (!air && foot !== this.stepN && ts > 0.5 && !s.over) this.dust(DESERT ? 4 : 2, kx + (foot % 2 ? 0.16 : -0.16), s.speed, 0.5);
+    this.stepN = foot;
     // Active ragdoll (lite): a hit knocks Kip back and off balance; springs pull him upright.
     const hurt = s.hurtT > 0.15;
     if (hurt && !m.wasHurt) {
@@ -1931,6 +1955,7 @@ export class World {
   private ambient(move: number, t: number, dt: number) {
     R.CLOCK.time.value = t % 3600;
     R.CLOCK.travel.value += move;
+    this.scene.fog!.color.setRGB(t % 3600, R.CLOCK.travel.value, 0, THREE.LinearSRGBColorSpace); // clocks for the drifting mist (see realism.ts)
     if (this.roadNor) this.roadNor.offset.y = (this.roadTex.offset.y * 3) % 1;
     const blocks = this.natureBlocks();
     this.fauna.update(dt, move, (x, z) => blocks.some((b) => z > b.z0 && z < b.z1 && (b.side === 0 || Math.sign(x) === b.side) && Math.abs(x) < b.reach), DESERT ? (x, z) => duneH(x, z - R.CLOCK.travel.value) : undefined);
@@ -2529,15 +2554,23 @@ export class World {
   // ---- Per frame ------------------------------------------------------------------------
 
   burst(color: number, n = 8) {
-    for (let i = 0; i < n; i++) {
-      const m = new THREE.Sprite(this.sparkMat.clone());
-      m.material.color.setHex(color);
-      m.scale.setScalar(0.32);
-      m.position.copy(this.kip.sprite.position).add(new THREE.Vector3(0, 1.0, -0.4));
-      this.scene.add(m);
-      this.sparks.push({ m, v: new THREE.Vector3(rand(-3, 3), rand(2, 5), rand(-2, 1)), life: 0.5 });
+    const c = new THREE.Color(color), k = this.kip.sprite.position;
+    for (let i = 0; i < n * 1.5; i++) {
+      const a = rand(0, Math.PI * 2), o = rand(0.45, 0.7); // a ring round him: from one point they add up to a glowing blob
+      this.motes.emit({ x: k.x + Math.cos(a) * o, y: k.y + 0.95 + Math.sin(a) * o, z: k.z - 0.5 }, { x: Math.cos(a) * rand(1.5, 3.5), y: Math.sin(a) * 2 + rand(1.5, 3), z: rand(-2, 1) }, c, { size: rand(0.05, 0.13), life: rand(0.3, 0.55), fall: 9, alpha: 0.9 });
     }
   }
+  /** A close shave: sparks streak off the side the danger passed on. */
+  graze(side: number) {
+    const c = new THREE.Color(0xbfe4ff), k = this.kip.sprite.position;
+    for (let i = 0; i < 16; i++) this.motes.emit({ x: k.x + side * 0.6, y: k.y + rand(0.3, 1.4), z: k.z - 0.6 }, { x: side * rand(0.2, 1.6), y: rand(-0.2, 1.4), z: rand(6, 13) }, c, { size: rand(0.08, 0.2), life: rand(0.25, 0.5), fall: 3 });
+  }
+  /** What the ground gives up under Kip's feet: sand, leaf litter, or a little road dust. */
+  private dust(n: number, x: number, speed: number, out: number) {
+    if (this.quality < 1) return;
+    for (let i = 0; i < n; i++) this.motes.emit({ x: x + rand(-0.22, 0.22), y: 0.08, z: rand(-0.05, 0.25) }, { x: rand(-out, out), y: rand(0.3, 1.1), z: speed * rand(0.35, 0.7) }, DUST, { size: rand(0.16, 0.4), life: rand(0.3, 0.55), fall: 1.5, dust: 1, alpha: DESERT ? 0.5 : FOREST ? 0.3 : 0.2 });
+  }
+  private stepN = 0;
 
   hurt() {
     this.shake = 0.5;
@@ -2890,17 +2923,7 @@ export class World {
     this.meltLight.intensity = 1.5 + closeness * 7;
 
     // Sparks.
-    for (const sp of this.sparks) {
-      sp.life -= dt;
-      sp.v.y -= 9 * dt;
-      sp.m.position.addScaledVector(sp.v, dt);
-      sp.m.material.opacity = Math.max(0, sp.life / 0.5);
-    }
-    for (const sp of this.sparks.filter((x) => x.life <= 0)) {
-      this.scene.remove(sp.m);
-      sp.m.material.dispose();
-    }
-    this.sparks = this.sparks.filter((x) => x.life > 0);
+    this.motes.update(dt * (s.timeScale ?? 1), (this.renderer.domElement.height * 0.5) / Math.tan((this.camera.fov * Math.PI) / 360));
 
     // Camera: behind and above Kip, leaning into lane changes, with a little shake on hits.
     this.shake = Math.max(0, this.shake - dt);
@@ -2956,6 +2979,13 @@ export class World {
       if (s.burstT > 0) this.camera.position.y -= 0.5;
     }
     if (end) this.endCamera(s, kx, sh);
+    {
+      const lesson = this.focusK > 0 && this.focusObj ? this.focusK : 0;
+      const want = this.intro < 1 ? 1 - THREE.MathUtils.smoothstep(this.intro, 0.45, 0.95) : end && s.outcome === 'caught' ? 0.8 : lesson * 0.8;
+      this.lens.dof += (want - this.lens.dof) * Math.min(1, dt * 8);
+      const near = this.camera.position.distanceTo(this.kip.sprite.position);
+      this.lens.focus = lesson ? near + (this.camera.position.distanceTo(this.focusObj!.position) - near) * lesson : near;
+    }
     // Eased, so a crash or a boost swells the view instead of snapping it.
     const want = (this.camera.aspect < 0.8 ? 74 : 60) + (s.speed - 16) * 0.5;
     const fov = this.camera.fov + (want - this.camera.fov) * Math.min(1, dt * 7);
@@ -2993,6 +3023,9 @@ export class World {
       this.kip.sprite.visible = false;
       this.kipFront.visible = false;
     }
+    // The lens racks focus for the story moments only (the opening portrait, a money lesson, the
+    // ending). While Kip is running everything stays sharp: you have to read the road.
+    this.lens.enabled = this.lens.busy;
     if (this.quality <= 1) this.renderer.render(this.scene, this.camera);
     else this.composer.render();
   }

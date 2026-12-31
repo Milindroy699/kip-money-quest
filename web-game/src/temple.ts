@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { bake } from './bake';
+import { bevelBox } from './bevel';
 import { gorge } from './dunes';
 import { BREAK_LEN } from './game';
 import { canvasTex } from './landmarks';
@@ -29,12 +30,15 @@ function stoneMaterial() {
 export function mossy(m: THREE.Material) {
   patch(m, 'temple', (sh) => {
     sh.vertexShader = 'varying vec3 vTp; varying float vTu;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vTp = position; vTu = normal.y;');
-    sh.fragmentShader = 'varying vec3 vTp; varying float vTu;\n' + NOISE + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+    sh.fragmentShader = 'varying vec3 vTp; varying float vTu; float gRough;\n' + NOISE + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
       { vec2 q = vTp.xz * 0.8 + vec2(vTp.y * 0.6, vTp.y * 0.35);
         float n = rFbm(q), fine = rNoise(q * 9.0);
         float moss = smoothstep(0.54, 0.8, n * 0.72 + max(vTu, 0.0) * 0.42 + (1.0 - smoothstep(0.0, 2.2, vTp.y)) * 0.16 + fine * 0.12);
         diffuseColor.rgb *= 0.78 + 0.4 * rNoise(vec2(vTp.x + vTp.z, vTp.y * 0.12) * 2.0);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.17, 0.035) * (0.6 + fine * 0.9), moss * 0.8); }`);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.17, 0.035) * (0.6 + fine * 0.9), moss * 0.8);
+        // Bare stone is worn smoother than moss, and damp near the ground.
+        gRough = mix(0.62 + 0.3 * fine, 1.0, moss) - 0.16 * (1.0 - smoothstep(0.0, 1.4, vTp.y)) * (1.0 - moss); }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = clamp(gRough, 0.4, 1.0);');
   });
 }
 
@@ -59,13 +63,7 @@ patch(fire, 'fire', (sh) => {
 // ---- Pieces -------------------------------------------------------------------------------------
 /** A block of temple stone with the scan at real-world size on every face. */
 function stone(w: number, h: number, d: number, x = 0, y = 0, z = 0, wonk = 0): THREE.Mesh {
-  const g = new THREE.BoxGeometry(w, h, d);
-  const uv = g.attributes.uv as THREE.BufferAttribute, T = 2.6, ou = Math.random(), ov = Math.random();
-  const dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
-  for (let i = 0; i < 24; i++) {
-    const [a, b] = dims[(i / 4) | 0];
-    uv.setXY(i, ou + (uv.getX(i) * a) / T, ov + (uv.getY(i) * b) / T);
-  }
+  const g = bevelBox(w, h, d, Math.min(0.055, Math.min(w, h, d) * 0.16), 2.6, Math.random(), Math.random());
   const m = new THREE.Mesh(g, stoneMaterial());
   m.position.set(x, y + h / 2, z);
   if (wonk) m.rotation.set(rand(-wonk, wonk), rand(-wonk, wonk) * 2, rand(-wonk, wonk));

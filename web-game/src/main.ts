@@ -130,6 +130,7 @@ function nearMisses(g: State) {
     if (dl > 0.55 && dl < 1.45) {
       music.whoosh(Math.sign(e.lane - g.laneX) * 0.7);
       world.nudge(0.12);
+      world.graze(Math.sign(e.lane - g.laneX));
       if (performance.now() - lastClose > 2500) {
         lastClose = performance.now();
         toast('CLOSE CALL!', '#2f6fd6');
@@ -359,6 +360,7 @@ $('story-replay').addEventListener('click', () => playStory(() => startPanel.cla
 /** Run intro: the camera faces Kip (The Melt looming behind), counts down, then swings behind him. */
 let countdown = 0;
 const COUNTDOWN = 3.2;
+let ranOnce = false;
 const cdEl = $('countdown');
 let cdShown = '';
 function paintCountdown() {
@@ -411,7 +413,9 @@ function start() {
   startPanel.classList.add('hidden');
   endPanel.classList.add('hidden');
   hud.classList.remove('hidden');
-  countdown = demo ? 0 : COUNTDOWN;
+  // The full 3-2-1 once; a retry is running again within a second and a half.
+  countdown = demo ? 0 : ranOnce ? 1.5 : COUNTDOWN;
+  ranOnce = true;
   cdShown = '';
   cdEl.classList.toggle('hidden', countdown <= 0);
   if (!muted) music.start();
@@ -1230,6 +1234,15 @@ function setText(id: string, v: string) {
   hudCache.set(id, v);
   $(id).textContent = v;
 }
+/** Money counters: hop when they go up, flinch red when they drop. */
+function setMoney(id: string, v: number) {
+  const was = Number(hudCache.get(id) ?? 0);
+  if (was === v) return;
+  setText(id, String(v));
+  // Melting and interest move it a rupee at a time; only a real gain or loss should show.
+  const kind = v - was >= 3 ? 'up' : was - v >= 3 ? 'down' : '';
+  if (kind) $(id).animate(kind === 'up' ? [{ transform: 'scale(1.4)', color: '#e08a00' }, { transform: 'scale(1)' }] : [{ transform: 'translateX(-4px)', color: '#ff6b5e' }, { transform: 'translateX(4px)', color: '#ff6b5e' }, { transform: 'none' }], { duration: kind === 'up' ? 220 : 320, easing: 'ease-out' });
+}
 function setStyle(id: string, prop: 'width' | 'height' | 'bottom', v: string) {
   const k = id + ':' + prop;
   if (hudCache.get(k) === v) return;
@@ -1274,8 +1287,8 @@ function frame(now: number) {
     hints(runT);
     handleEvents(game);
     world.update(game, game.distance - before, t, dt);
-    setText('pocket', String(Math.round(game.pocket)));
-    setText('banked', String(Math.round(game.banked)));
+    setMoney('pocket', Math.round(game.pocket));
+    setMoney('banked', Math.round(game.banked));
     $('danger').classList.toggle('hidden', !(game.gap < 0.3 && game.pocket > COIN_VALUE));
     boosterHud(game);
     setText('clock', `LEVEL ${game.level}`);

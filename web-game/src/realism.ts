@@ -34,11 +34,20 @@ float rNoise(vec2 x){ vec2 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f); retu
 float rFbm(vec2 p){ return rNoise(p)*0.55 + rNoise(p*2.1+7.3)*0.3 + rNoise(p*4.3+3.1)*0.15; }
 `;
 
+/** Light focused by ripples onto a shallow bed: a drifting net of bright lines. */
+export const CAUSTIC = `
+float caustic(vec2 p, float t){
+  // Two rippled nets sliding over each other; bright only where both lines cross or run together.
+  vec2 a = p + 0.6 * vec2(sin(p.y * 1.7 + t * 1.1), cos(p.x * 1.5 - t * 0.9));
+  vec2 b = p * 1.37 + 0.6 * vec2(cos(p.y * 1.3 - t * 1.3), sin(p.x * 1.9 + t * 0.8)) + 3.1;
+  float n1 = 1.0 - abs(sin(a.x * 2.1) * cos(a.y * 1.9)) , n2 = 1.0 - abs(cos(b.x * 1.8) * sin(b.y * 2.2));
+  return pow(clamp(n1 * n2, 0.0, 1.0), 5.0) * 1.6; }
+`;
 // ---- Air -------------------------------------------------------------------------------------
 // Swapped into three's own fog, so every material (scanned, clay, grass) gets it for free.
 THREE.ShaderChunk.fog_pars_vertex = '#ifdef USE_FOG\n varying float vFogDepth; varying vec3 vFogP;\n#endif';
 THREE.ShaderChunk.fog_vertex = '#ifdef USE_FOG\n vFogDepth = - mvPosition.z; vFogP = mvPosition.xyz;\n#endif';
-THREE.ShaderChunk.fog_pars_fragment = '#ifdef USE_FOG\n uniform vec3 fogColor; varying float vFogDepth; varying vec3 vFogP; uniform float fogNear; uniform float fogFar;\n#endif';
+THREE.ShaderChunk.fog_pars_fragment = '#ifdef USE_FOG\n uniform vec3 fogColor; varying float vFogDepth; varying vec3 vFogP; uniform float fogNear; uniform float fogFar;\n float fogH(vec2 p){ p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }\n float fogN(vec2 x){ vec2 i = floor(x), f = fract(x); f = f*f*(3.0-2.0*f); return mix(mix(fogH(i), fogH(i+vec2(1,0)), f.x), mix(fogH(i+vec2(0,1)), fogH(i+vec2(1,1)), f.x), f.y); }\n#endif';
 THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
 {
   vec3 fw = (vec4(vFogP, 0.0) * viewMatrix).xyz;
@@ -46,7 +55,10 @@ THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
   vec3 fc = mix(${v3(A.away)}, ${v3(A.sun)}, fs * fs * 0.55 + pow(fs, 10.0) * 0.45);
   float ff = smoothstep(fogNear, fogFar, vFogDepth);
   float low = exp(-max(cameraPosition.y + fw.y, 0.0) * 0.35);
-  ff = max(ff, ${A.mist.toFixed(2)} * low * smoothstep(14.0, 90.0, vFogDepth));
+  // Mist lies in drifting banks. (The fog colour above is ours, so fogColor carries time and travel instead.)
+  vec2 mp = vec2(cameraPosition.x + fw.x, cameraPosition.z + fw.z - fogColor.g) * vec2(0.055, 0.032) + vec2(fogColor.r * 0.05, 0.0);
+  float bank = fogN(mp) * 0.65 + fogN(mp * 2.6 + 5.0) * 0.35;
+  ff = max(ff, ${(A.mist * 1.5).toFixed(2)} * smoothstep(0.28, 0.78, bank) * low * smoothstep(14.0, 90.0, vFogDepth));
   gl_FragColor.rgb = mix(gl_FragColor.rgb, fc, ff);
 }
 #endif`;
@@ -263,7 +275,11 @@ export function causeway(m: THREE.MeshStandardMaterial, half: number) {
         mossK = smoothstep(0.5, 0.78, n * 0.75 + edge * 0.36 + (0.12 - min(lum, 0.24)) * 1.1 + f * 0.1);
         diffuseColor.rgb *= mix(vec3(0.72, 0.8, 0.66), vec3(1.12, 1.12, 0.98), smoothstep(0.35, 0.65, rFbm(vGround * 0.17 + 5.0)));
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.18, 0.028) * (0.55 + f), mossK * 0.86);
-        ${DAPPLE} }`);
+        ${DAPPLE} }`)
+      // Worn stone after rain: the bare tops hold a sheen and catch the low sun; moss stays matt.
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        { float damp = smoothstep(0.42, 0.7, rFbm(vGround * vec2(0.5, 0.22) + 11.0));
+          roughnessFactor = mix(mix(0.88, 0.5, damp), 1.0, clamp(mossK * 1.2, 0.0, 1.0)); diffuseColor.rgb *= mix(1.0, 0.8, damp * (1.0 - mossK)); }`);
   });
 }
 
